@@ -34,7 +34,7 @@ jobs:
         run: pytest -q
 
       - name: Validate laptop launcher shell script
-        run: bash -n client/kilo.sh
+        run: bash -n client/local_relay_client.sh
 
       - name: Validate Python syntax and notebook schema
         run: |
