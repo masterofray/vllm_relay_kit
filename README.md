@@ -1,6 +1,6 @@
 # `vllm_relay_kit` — Server AI vLLM di Colab / Kaggle Free GPU
 
-Repository ini memisahkan seluruh logika server **Kilo AI Server** ke dalam paket modular bertingkat di `src/kilo_server/`, sehingga notebook `notebook/Kilo_AI_Server.ipynb` tetap bersih, ringan, dan mudah kita kelola.
+Repository ini memisahkan seluruh logika server **Kilo AI Server** ke dalam paket modular bertingkat di `src/vllm_relay/`, sehingga notebook `notebook/Kilo_AI_Server.ipynb` tetap bersih, ringan, dan mudah kita kelola.
 
 Server berjalan penuh di GPU Google Colab atau Kaggle, sementara laptop kita hanya perlu mengakses URL HTTPS tunnel publik menggunakan API key sebagai password.
 
@@ -11,8 +11,8 @@ Server berjalan penuh di GPU Google Colab atau Kaggle, sementara laptop kita han
 ```text
 Google Colab / Kaggle (GPU Runtime)                    Laptop Kita
 ┌────────────────────────────────────────────┐        ┌──────────────────────────┐
-│ notebook/Kilo_AI_Server.ipynb              │        │ client/kilo.sh           │
-│   └─ import dari src/kilo_server/          │        │   atau SDK OpenAI / curl │
+│ notebook/Kilo_AI_Server.ipynb              │        │ client/local_relay_client.sh           │
+│   └─ import dari src/vllm_relay/          │        │   atau SDK OpenAI / curl │
 │        1. core/    (config, secret, token) │        │                          │
 │        2. server/  (vLLM + Auth Gateway)   │◄──────►│ Base URL: <tunnel>/v1    │
 │        3. network/ (CF → ngrok → zrok)     │ HTTPS  │ Auth: Bearer <API_KEY>   │
@@ -33,14 +33,14 @@ vllm_relay_kit/
 ├── .github/workflows/
 │   └── validation.yml           # CI otomatis (pytest, bash -n, validasi notebook)
 ├── LICENSE
-├── pyproject.toml               # Konfigurasi paket src-layout (kilo_server)
+├── pyproject.toml               # Konfigurasi paket src-layout (vllm_relay)
 ├── README.md
 ├── client/
-│   └── kilo.sh                  # Launcher Kilo CLI/TUI dari laptop
+│   └── local_relay_client.sh                  # Launcher Kilo CLI/TUI dari laptop
 ├── notebook/
 │   ├── Kilo_AI_Server.ipynb     # Notebook orkestrasi ringan (pilih branch fleksibel)
 │   └── requirements.txt         # Dependensi ringan non-vLLM
-├── src/kilo_server/
+├── src/vllm_relay/
 │   ├── __init__.py
 │   ├── core/                    # Layer 1: fondasi
 │   │   ├── config.py            # ServerConfig, GPUInfo, MODEL_SPECS, infer_model_spec
@@ -93,11 +93,11 @@ curl -sS "https://<URL-TUNNEL>/v1/chat/completions"   -H "Authorization: Bearer 
   }'
 ```
 
-### 2. Jalankan Kilo CLI / TUI lewat `client/kilo.sh`
+### 2. Jalankan Kilo CLI / TUI lewat `client/local_relay_client.sh`
 
 ```bash
-chmod +x client/kilo.sh
-KILO_BASE_URL="https://<URL-TUNNEL>" KILO_MODEL_ALIAS="Qwen/Qwen2.5-Coder-7B-Instruct-AWQ" ./client/kilo.sh
+chmod +x client/local_relay_client.sh
+KILO_BASE_URL="https://<URL-TUNNEL>" KILO_MODEL_ALIAS="Qwen/Qwen2.5-Coder-7B-Instruct-AWQ" ./client/local_relay_client.sh
 ```
 
 Script ini akan meminta API key secara tersembunyi, memeriksa koneksi `/v1/models`, membuat konfigurasi sementara di direktori privat, lalu menghapusnya kembali saat sesi berakhir.
@@ -111,7 +111,7 @@ Repository ini sudah dilengkapi workflow GitHub Actions (`.github/workflows/vali
 ```bash
 python -m pip install -e ".[dev]"
 pytest -q
-bash -n client/kilo.sh
+bash -n client/local_relay_client.sh
 ```
 
 ### Ringkasan Alur Auto-Kill Runtimer
