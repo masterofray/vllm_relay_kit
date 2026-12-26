@@ -21,7 +21,7 @@ import string
 from dataclasses import dataclass
 from pathlib import Path
 
-from kilo_server.core.secrets import read_secret
+from vllm_relay.core.secrets import read_secret
 
 
 @dataclass(frozen=True)
