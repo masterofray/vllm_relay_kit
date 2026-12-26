@@ -363,12 +363,15 @@ def make_handler(cfg: GatewayConfig):
     return GatewayHandler
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 def create_server(cfg: GatewayConfig | None = None) -> ThreadingHTTPServer:
     config = cfg or GatewayConfig()
     config.validate()
-    server = ThreadingHTTPServer((config.gateway_host, config.gateway_port), make_handler(config))
-    server.daemon_threads = True
-    return server
+    return ReusableThreadingHTTPServer((config.gateway_host, config.gateway_port), make_handler(config))
 
 
 def gateway_get_json(base_url: str, path: str, token: str, timeout: float = 5.0) -> dict[str, Any]:
@@ -391,6 +394,9 @@ def start_gateway(
 ) -> subprocess.Popen:
     """Jalankan modul gateway sebagai subprocess terisolasi & verifikasi proteksi HTTP 401."""
     env = os.environ.copy()
+    src_root = str(Path(__file__).resolve().parents[2])
+    existing_pp = env.get("PYTHONPATH", "").strip()
+    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing_pp}" if existing_pp else src_root
     env["KILO_GATEWAY_PORT"] = str(gateway_port)
     env["KILO_API_KEY"] = token
     env["OLLAMA_GATEWAY_TOKEN"] = token
@@ -411,7 +417,13 @@ def start_gateway(
     try:
         while time.time() < deadline:
             if proc.poll() is not None:
-                raise RuntimeError(f"Gateway berhenti saat startup. Cek {log_path}")
+                try:
+                    log_tail = "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:])
+                except OSError:
+                    log_tail = "(log tidak bisa dibaca)"
+                raise RuntimeError(
+                    f"Gateway berhenti saat startup (exit={proc.returncode}). Cek {log_path}\n--- Log ---\n{log_tail}"
+                )
             try:
                 with urllib.request.urlopen(urllib.request.Request(probe_url), timeout=3):
                     raise RuntimeError("Security check GAGAL: gateway menerima request tanpa token!")
