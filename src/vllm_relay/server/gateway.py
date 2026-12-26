@@ -400,7 +400,7 @@ def start_gateway(
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_handle = open(log_path, "a", encoding="utf-8")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "kilo_server.server.gateway"],
+        [sys.executable, "-m", "vllm_relay.server.gateway"],
         env=env,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
