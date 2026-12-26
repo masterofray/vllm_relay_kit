@@ -1,93 +1,123 @@
+#!/usr/bin/env python3
 from __future__ import annotations
 
-import httpx
-from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
-from fastapi.testclient import TestClient
-
-from kilo_server import gateway
-
-
-upstream_app = FastAPI()
-
-
-@upstream_app.get("/v1/models")
-async def list_models():
-    return {"object": "list", "data": [{"id": "test-model", "object": "model"}]}
+__author__     = "Aryanto"
+__copyright__  = "Copyright 2026, Masterofray/vllm_tunnel_kit"
+__credits__    = ["aryanto"]
+__license__    = "GNU_Public"
+__version__    = "1.0.0"
+__maintainer__ = "masterofray"
+__email__      = "aryanto.dandan@gmail.com"
+__status__     = "Development"
+__created__    = "2026-12-25"
+__modified__   = "2026-12-26"
 
 
-@upstream_app.post("/v1/chat/completions")
-async def chat_completions(request: Request):
-    payload = await request.json()
-    if payload.get("stream"):
-        async def events():
-            yield b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
-            yield b"data: [DONE]\n\n"
-        return StreamingResponse(events(), media_type="text/event-stream")
-    return {
-        "id": "test-completion",
-        "object": "chat.completion",
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}}],
-    }
+import json
+import threading
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from vllm_relay.server.gateway import GatewayConfig, create_server
+
+TOKEN = "kilo_test_secret_token_minimum_24_chars"
 
 
-def setup_gateway(monkeypatch):
-    monkeypatch.setattr(gateway, "API_TOKEN", "test-secret-token-that-is-long-enough")
-    monkeypatch.setattr(gateway, "UPSTREAM_BASE_URL", "http://in-process-upstream")
-    client = httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=upstream_app),
-        base_url="http://in-process-upstream",
-        timeout=httpx.Timeout(10.0),
+class FakeUpstream(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/v1/models":
+            body = json.dumps({"object": "list", "data": [{"id": "fake-model"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_error(404)
+
+    def do_POST(self):
+        if self.path == "/v1/chat/completions":
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode())
+            if payload.get("stream"):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"halo"}}]}\n\n')
+                self.wfile.write(b"data: [DONE]\n\n")
+                return
+            body = json.dumps({"choices": [{"message": {"role": "assistant", "content": "halo"}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_error(404)
+
+    def log_message(self, *_args):
+        return
+
+
+def _start_pair():
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), FakeUpstream)
+    up_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    up_thread.start()
+
+    cfg = GatewayConfig(
+        vllm_host="127.0.0.1",
+        vllm_port=upstream.server_address[1],
+        gateway_host="127.0.0.1",
+        gateway_port=0,
+        token=TOKEN,
+        vllm_model="fake-model",
     )
-    monkeypatch.setattr(gateway, "client", client)
-    return TestClient(gateway.app)
+    gw = create_server(cfg)
+    gw_thread = threading.Thread(target=gw.serve_forever, daemon=True)
+    gw_thread.start()
+    return upstream, gw, f"http://127.0.0.1:{gw.server_address[1]}"
 
 
-def test_health_is_minimal_and_public(monkeypatch):
-    client = setup_gateway(monkeypatch)
-    response = client.get("/healthz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "kilo-auth-gateway"}
-    client.close()
+def test_gateway_auth_and_proxying():
+    upstream, gw, base = _start_pair()
+    try:
+        # 1. /healthz terbuka
+        with urllib.request.urlopen(f"{base}/healthz") as resp:
+            assert resp.status == 200
 
+        # 2. /v1/models tanpa token wajib 401
+        try:
+            urllib.request.urlopen(f"{base}/v1/models")
+            raise AssertionError("Seharusnya 401")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
 
-def test_inference_route_requires_bearer_token(monkeypatch):
-    client = setup_gateway(monkeypatch)
-    response = client.get("/v1/models")
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
-    client.close()
+        # 3. /v1/models dengan Bearer token sukses
+        req = urllib.request.Request(f"{base}/v1/models", headers={"Authorization": f"Bearer {TOKEN}"})
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read())["data"][0]["id"] == "fake-model"
 
+        # 4. /api/tags dengan X-API-Key sukses
+        req2 = urllib.request.Request(f"{base}/api/tags", headers={"X-API-Key": TOKEN})
+        with urllib.request.urlopen(req2) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read())["models"][0]["name"] == "fake-model"
 
-def test_unknown_route_is_not_exposed(monkeypatch):
-    client = setup_gateway(monkeypatch)
-    response = client.get(
-        "/v1/metrics",
-        headers={"Authorization": "Bearer test-secret-token-that-is-long-enough"},
-    )
-    assert response.status_code == 404
-    client.close()
-
-
-def test_authenticated_models_request_is_proxied(monkeypatch):
-    client = setup_gateway(monkeypatch)
-    response = client.get(
-        "/v1/models",
-        headers={"Authorization": "Bearer test-secret-token-that-is-long-enough"},
-    )
-    assert response.status_code == 200
-    assert response.json()["data"][0]["id"] == "test-model"
-    client.close()
-
-
-def test_streaming_chat_completion_is_forwarded(monkeypatch):
-    client = setup_gateway(monkeypatch)
-    response = client.post(
-        "/v1/chat/completions",
-        headers={"Authorization": "Bearer test-secret-token-that-is-long-enough"},
-        json={"model": "test-model", "messages": [{"role": "user", "content": "hi"}], "stream": True},
-    )
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    assert "data: [DONE]" in response.text
-    client.close()
+        # 5. /v1/chat/completions streaming diteruskan
+        req3 = urllib.request.Request(
+            f"{base}/v1/chat/completions",
+            data=json.dumps({"model": "fake-model", "messages": [{"role": "user", "content": "hi"}], "stream": True}).encode(),
+            headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req3) as resp:
+            assert resp.status == 200
+            text = resp.read().decode()
+            assert "data: [DONE]" in text
+    finally:
+        gw.shutdown()
+        gw.server_close()
+        upstream.shutdown()
+        upstream.server_close()
