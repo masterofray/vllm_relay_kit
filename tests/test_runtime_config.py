@@ -1,19 +1,29 @@
+#!/usr/bin/env python3
 from __future__ import annotations
 
-from kilo_server.runtime import KiloServerRuntime
+__author__     = "Aryanto"
+__copyright__  = "Copyright 2026, Masterofray/vllm_tunnel_kit"
+__credits__    = ["aryanto"]
+__license__    = "GNU_Public"
+__version__    = "1.0.0"
+__maintainer__ = "masterofray"
+__email__      = "aryanto.dandan@gmail.com"
+__status__     = "Development"
+__created__    = "2026-12-25"
+__modified__   = "2026-12-26"
+
+from vllm_relay.core.config import ServerConfig
+from vllm_relay.server.vllm_runner import VLLMCommandBuilder
 
 
-def test_vllm_command_uses_awq_and_qwen3_parser(tmp_path, monkeypatch):
-    monkeypatch.setenv("KILO_MODEL_ID", "Qwen/Qwen3-8B-AWQ")
-    monkeypatch.setenv("KILO_MODEL_ALIAS", "qwen3-8b-awq")
-    monkeypatch.setenv("KILO_MAX_MODEL_LEN", "4096")
-    monkeypatch.setenv("KILO_TOOL_CALL_PARSER", "qwen3")
-    runtime = KiloServerRuntime(work_dir=tmp_path)
-
-    command = runtime._vllm_command()
-    assert command[:3] == ["vllm", "serve", "Qwen/Qwen3-8B-AWQ"]
-    assert command[command.index("--served-model-name") + 1] == "qwen3-8b-awq"
-    assert command[command.index("--max-model-len") + 1] == "4096"
-    assert command[command.index("--tool-call-parser") + 1] == "qwen3"
-    assert command[command.index("--quantization") + 1] == "awq"
-    assert "--disable-log-requests" not in command
+def test_vllm_command_builder_cpu_and_awq():
+    cfg = ServerConfig(
+        primary_model="Qwen/Qwen2.5-Coder-7B-Instruct-AWQ",
+        gpus=[],
+    )
+    builder = VLLMCommandBuilder(cfg, probe_help=False)
+    cmd = builder.build_command(cfg.primary_model, ctx_len=4096)
+    assert "--model" in cmd
+    assert cmd[cmd.index("--model") + 1] == "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ"
+    assert cmd[cmd.index("--quantization") + 1] == "awq"
+    assert "--device" in cmd and "cpu" in cmd
