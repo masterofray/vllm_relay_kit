@@ -12,8 +12,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from kilo_server.core.config import ServerConfig, infer_model_spec
-from kilo_server.core.logging_utils import send_alert, tail_file
+from vllm_relay.core.config import ServerConfig, infer_model_spec
+from vllm_relay.core.logging_utils import send_alert, tail_file
 
 
 class VLLMCommandBuilder:
