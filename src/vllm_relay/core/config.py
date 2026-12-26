@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from kilo_server.core.secrets import detect_platform
+from vllm_relay.core.secrets import detect_platform
 
 DEFAULT_MODEL_ID = "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ"
 
@@ -134,7 +134,7 @@ def detect_gpus() -> list[GPUInfo]:
 
 @dataclass
 class ServerConfig:
-    """Konfigurasi terpusat yang dioper dari notebook ke seluruh modul src/kilo_server."""
+    """Konfigurasi terpusat yang dioper dari notebook ke seluruh modul src/vllm_relay."""
 
     primary_model: str = DEFAULT_MODEL_ID
     default_ctx_len: int = 8192
