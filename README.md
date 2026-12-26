@@ -28,7 +28,7 @@ Port `8000` milik **vLLM** selalu dikunci pada loopback privat (`127.0.0.1`). Tu
 
 ```text
 vllm_relay_kit/
-├── .env.example                 # Contoh variabel konfigurasi (tanpa secret)
+├── .env                         # Contoh variabel konfigurasi (tanpa secret)
 ├── .gitignore                   # Mengecualikan .env, API key, log, dan binary tunnel
 ├── .github/workflows/
 │   └── validation.yml           # CI otomatis (pytest, bash -n, validasi notebook)
