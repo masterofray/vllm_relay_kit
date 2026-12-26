@@ -1,25 +1,20 @@
 [build-system]
-requires = ["setuptools>=70", "wheel"]
+requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "kilo-ai-server"
-version = "0.1.0"
-description = "Authenticated OpenAI-compatible vLLM gateway and Colab/Kaggle runtime for Kilo CLI"
+name = "kilo-server"
+version = "0.3.0"
+description = "Modular vLLM AI server, authenticated gateway, multi-tunnel fallback, and auto-kill runtime for Google Colab & Kaggle"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
-authors = [{ name = "Kilo AI Server contributors" }]
+authors = [{ name = "masterofray" }]
 dependencies = [
-  "fastapi>=0.115,<1",
-  "uvicorn[standard]>=0.30,<1",
-  "httpx>=0.27,<1",
-  "requests>=2.32,<3",
-  "pyngrok>=7.2,<8",
-  "huggingface-hub>=0.27",
+    "requests>=2.31,<3",
 ]
 
 [project.optional-dependencies]
+tunnels = ["pyngrok>=7.2,<8"]
 dev = ["pytest>=8", "nbformat>=5.10"]
 
 [tool.setuptools.packages.find]
