@@ -82,7 +82,7 @@ def test_launcher_builds_private_kilo_config_and_runs(tmp_path):
     )
     try:
         result = subprocess.run(
-            ["bash", str(REPO_ROOT / "client" / "kilo.sh"), "--version"],
+            ["bash", str(REPO_ROOT / "client" / "local_relay_client.sh"), "--version"],
             cwd=REPO_ROOT,
             env=env,
             text=True,
