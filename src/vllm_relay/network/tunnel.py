@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from kilo_server.core.secrets import read_secret
+from vllm_relay.core.secrets import read_secret
 
 
 class TunnelManager:
