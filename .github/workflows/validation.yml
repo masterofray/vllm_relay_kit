@@ -1,35 +1,42 @@
-name: CI
+name: CI Validation
 
 on:
   push:
+    branches: [dev, main, master]
   pull_request:
+    branches: [dev, main, master]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  validate:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: Install package and test dependencies
+
+      - name: Install package and dev dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Run tests
+
+      - name: Run unit tests
         run: pytest -q
-      - name: Validate shell script
-        run: bash -n kilo.sh
-      - name: Validate Python and notebook syntax
+
+      - name: Validate laptop launcher shell script
+        run: bash -n client/kilo.sh
+
+      - name: Validate Python syntax and notebook schema
         run: |
           python -m compileall -q src tests
           python - <<'PY'
@@ -37,11 +44,11 @@ jobs:
           import nbformat
           from pathlib import Path
 
-          path = Path("Kilo_AI_Server.ipynb")
-          notebook = nbformat.read(path, as_version=4)
-          nbformat.validate(notebook)
-          for index, cell in enumerate(notebook.cells):
+          path = Path("notebook/Kilo_AI_Server.ipynb")
+          nb = nbformat.read(path, as_version=4)
+          nbformat.validate(nb)
+          for idx, cell in enumerate(nb.cells):
               if cell.cell_type == "code":
-                  ast.parse(cell.source, filename=f"{path}:cell-{index}")
-          print(f"Validated {len(notebook.cells)} notebook cells")
+                  ast.parse(cell.source, filename=f"{path}:cell-{idx}")
+          print(f"Validated {len(nb.cells)} cells in {path}")
           PY
