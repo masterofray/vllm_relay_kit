@@ -14,7 +14,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Callable
 
-from kilo_server.core.secrets import read_secret
+from vllm_relay.core.secrets import read_secret
 
 
 @dataclass
@@ -46,7 +46,7 @@ class ColabKeepAliveDisplay:
         anchor_to_start_mono: bool = False,
         hard_kill_on_timeout: bool = True,
         cleanup_services: bool = True,
-        cleanup_patterns: tuple[str, ...] = ("vllm", "kilo_server.server.gateway", "cloudflared", "ngrok", "zrok"),
+        cleanup_patterns: tuple[str, ...] = ("vllm", "vllm_relay.server.gateway", "cloudflared", "ngrok", "zrok"),
         cleanup_callbacks: list[Callable[[], Any]] | None = None,
         send_email_on_stop: bool = False,
         email_to: str = "",
