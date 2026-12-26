@@ -1,124 +1,116 @@
-# `vllm_relay_kit` — Server AI vLLM di Colab / Kaggle Free GPU
+# `vllm_relay_kit`
 
-Repository ini memisahkan seluruh logika server **Kilo AI Server** ke dalam paket modular bertingkat di `src/vllm_relay/`, sehingga notebook `notebook/Kilo_AI_Server.ipynb` tetap bersih, ringan, dan mudah kita kelola.
-
-Server berjalan penuh di GPU Google Colab atau Kaggle, sementara laptop kita hanya perlu mengakses URL HTTPS tunnel publik menggunakan API key sebagai password.
+Run a private **vLLM AI server** on a free **Google Colab** or **Kaggle GPU**, then connect to it from your laptop over a public HTTPS tunnel protected by an API key.
 
 ---
 
-## Arsitektur Singkat
+## How It Works
 
 ```text
-Google Colab / Kaggle (GPU Runtime)                    Laptop Kita
-┌────────────────────────────────────────────┐        ┌──────────────────────────┐
-│ notebook/Kilo_AI_Server.ipynb              │        │ client/local_relay_client.sh           │
-│   └─ import dari src/vllm_relay/          │        │   atau SDK OpenAI / curl │
-│        1. core/    (config, secret, token) │        │                          │
-│        2. server/  (vLLM + Auth Gateway)   │◄──────►│ Base URL: <tunnel>/v1    │
-│        3. network/ (CF → ngrok → zrok)     │ HTTPS  │ Auth: Bearer <API_KEY>   │
-│        4. monitor/ (watchdog + auto-kill)  │        │                          │
-└────────────────────────────────────────────┘        └──────────────────────────┘
+Google Colab / Kaggle (GPU)                        Your Laptop
+┌──────────────────────────────────────┐          ┌───────────────────────────┐
+│ notebook/Kilo_AI_Server.ipynb        │          │ client/local_relay_client.sh
+│   └─ imports from src/vllm_relay/    │          │ or curl / OpenAI SDK      │
+│        1. core/    (config & key)    │◄────────►│                           │
+│        2. server/  (vLLM + gateway)  │  HTTPS   │ Base URL: <tunnel>/v1     │
+│        3. network/ (CF→ngrok→zrok)   │          │ Key:      Bearer <key>    │
+│        4. monitor/ (watchdog+timer)  │          │                           │
+└──────────────────────────────────────┘          └───────────────────────────┘
 ```
 
-Port `8000` milik **vLLM** selalu dikunci pada loopback privat (`127.0.0.1`). Tunnel publik hanya terhubung ke **Authenticated Gateway** yang mewajibkan `Authorization: Bearer <API_KEY>` atau `X-API-Key: <API_KEY>`.
+- **vLLM runs privately** on `127.0.0.1:8000` (never exposed directly).
+- **Gateway protects access** and requires `Authorization: Bearer <API_KEY>` or `X-API-Key: <API_KEY>`.
+- **Tunnel fallback** tries `cloudflare` → `ngrok` → `zrok` automatically.
+- **Auto-stop timer** cleans up processes and shuts down the Colab/Kaggle kernel when time is up.
 
 ---
 
-## Struktur Repository
+## Keys & Secrets (All Optional)
 
-```text
-vllm_relay_kit/
-├── .env                         # Contoh variabel konfigurasi (tanpa secret)
-├── .gitignore                   # Mengecualikan .env, API key, log, dan binary tunnel
-├── .github/workflows/
-│   └── validation.yml           # CI otomatis (pytest, bash -n, validasi notebook)
-├── LICENSE
-├── pyproject.toml               # Konfigurasi paket src-layout (vllm_relay)
-├── README.md
-├── client/
-│   └── local_relay_client.sh                  # Launcher Kilo CLI/TUI dari laptop
-├── notebook/
-│   ├── Kilo_AI_Server.ipynb     # Notebook orkestrasi ringan (pilih branch fleksibel)
-│   └── requirements.txt         # Dependensi ringan non-vLLM
-├── src/vllm_relay/
-│   ├── __init__.py
-│   ├── core/                    # Layer 1: fondasi
-│   │   ├── config.py            # ServerConfig, GPUInfo, MODEL_SPECS, infer_model_spec
-│   │   ├── logging_utils.py     # setup_logger, send_alert, tail_file
-│   │   ├── secrets.py           # detect_platform & read_secret (Colab/Kaggle/Env)
-│   │   └── token.py             # TokenConfig, ApiTokenGenerator, resolve_gateway_token
-│   ├── server/                  # Layer 2: inference & gateway
-│   │   ├── vllm_installer.py    # VLLMPackageInstaller (uv pip di Colab / pip di Kaggle)
-│   │   ├── vllm_runner.py       # VLLMCommandBuilder, VLLMHealthClient, launch_best_model
-│   │   └── gateway.py           # Proxy terautentikasi OpenAI (/v1/*) & Ollama (/api/*)
-│   ├── network/                 # Layer 3: tunnel fallback
-│   │   └── tunnel.py            # TunnelManager (cloudflare → ngrok → zrok)
-│   └── monitor/                 # Layer 4: watchdog & auto-kill
-│       ├── watchdog.py          # ServiceWatchdog (auto-restart proses yang crash)
-│       └── keepalive.py         # ColabKeepAliveDisplay + cleanup + SIGKILL kernel
-└── tests/                       # Unit test tanpa membutuhkan GPU
-    ├── test_core.py
-    ├── test_gateway.py
-    ├── test_runtime_config.py
-    └── test_kilo_launcher.py
-```
+Add secrets in **Colab Secrets** (🔑 icon on the left sidebar) or **Kaggle Add-ons → Secrets** before running the notebook:
+
+| Secret Name | Needed? | Where to Get It | What It Does |
+| :--- | :---: | :--- | :--- |
+| `KILO_API_KEY` | Optional | Make up your own (min. 24 chars) | Fixed password for your tunnel. If omitted, a random key is generated every session. |
+| `NGROK_AUTHTOKEN` | Optional | [ngrok dashboard](https://www.google.com/search?q=https%3A%2F%2Fdashboard.ngrok.com%2F) | Enables **ngrok** as a tunnel option/fallback. |
+| `ZROK_TOKEN` | Optional | [zrok console](https://www.google.com/search?q=https%3A%2F%2Fapi.zrok.io%2F) | Enables **zrok** as a tunnel option/fallback. |
+| `HF_TOKEN` | Optional | [Hugging Face tokens](https://www.google.com/search?q=https%3A%2F%2Fhuggingface.co%2Fsettings%2Ftokens) | Needed only for gated or private models. |
+| `SMTP_USER` | Optional | Your email address | Sender address when `SEND_SHUTDOWN_EMAIL = True`. |
+| `SMTP_PASSWORD` | Optional | Email provider (Gmail App Password) | Password for sending the shutdown log email. |
+| `SMTP_TO` | Optional | Your email address | Recipient address for the shutdown log email. |
+
+> **No keys required to start:** Cloudflare Quick Tunnel works without any account or token, and the API key is generated automatically.
 
 ---
 
-## Cara Menjalankan di Colab atau Kaggle
+## Quick Start (Colab or Kaggle)
 
-1. Buka `notebook/Kilo_AI_Server.ipynb` di Google Colab atau Kaggle, lalu aktifkan akselerator **GPU (disarankan T4)**.
-2. Tambahkan secret yang kita butuhkan di menu **Colab Secrets** atau **Kaggle Add-ons → Secrets**:
-   - `KILO_API_KEY` *(opsional)*: jika tidak diisi, notebook otomatis membuat API key URL-safe baru setiap sesi.
-   - `NGROK_AUTHTOKEN` *(opsional)*: dipakai bila tunnel fallback ke **ngrok**.
-   - `ZROK_TOKEN` *(opsional)*: dipakai bila tunnel fallback ke **zrok**.
-   - `HF_TOKEN` *(opsional)*: diperlukan jika kita memakai model gated dari Hugging Face.
-   - `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TO` *(opsional)*: jika kita mengaktifkan `SEND_SHUTDOWN_EMAIL = True`.
-3. Pada **Cell 0**, isi `REPO_BRANCH` sesuai branch yang ingin kita pakai (`dev`, `main`, atau `master`).
-4. Jalankan seluruh cell secara berurutan dari atas ke bawah.
-5. Salin **Public URL** dan **API Key** yang muncul di output Cell 2 dan Cell 5 untuk dipakai di laptop kita.
-
-> **Catatan streaming**: Cloudflare Quick Tunnel tidak selalu menjamin dukungan penuh untuk *Server-Sent Events* (SSE). Bila streaming di laptop terasa terputus, kita bisa menambahkan secret `NGROK_AUTHTOKEN` atau `ZROK_TOKEN` lalu mengubah `TUNNEL_PRIORITY` (misalnya `ngrok,zrok,cloudflare`).
+1. Open `notebook/Kilo_AI_Server.ipynb` in Google Colab or Kaggle.
+2. Select a **GPU runtime** (recommended: **T4 GPU**).
+3. In **Step 0**, pick your branch (`dev`, `main`, or `master`).
+4. *(Optional)* Add any secrets from the table above.
+5. Run all cells from **Step 0** to **Step 6** in order.
+6. Copy the **API Key** (Step 2) and **Public URL** (Step 5) to use on your laptop.
 
 ---
 
-## Cara Menghubungkan dari Laptop Kita
+## Connect from Your Laptop
 
-### 1. Uji cepat dengan `curl`
+### Option 1: Quick `curl` Test
 
 ```bash
-curl -sS "https://<URL-TUNNEL>/v1/chat/completions"   -H "Authorization: Bearer <KILO_API_KEY>"   -H "Content-Type: application/json"   -d '{
+curl -sS "https://<TUNNEL-URL>/v1/chat/completions" \
+  -H "Authorization: Bearer <KILO_API_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{
     "model": "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ",
-    "messages": [{"role": "user", "content": "Halo!"}]
+    "messages": [{"role": "user", "content": "Hello!"}]
   }'
 ```
 
-### 2. Jalankan Kilo CLI / TUI lewat `client/local_relay_client.sh`
+### Option 2: Kilo CLI Launcher
 
 ```bash
 chmod +x client/local_relay_client.sh
-KILO_BASE_URL="https://<URL-TUNNEL>" KILO_MODEL_ALIAS="Qwen/Qwen2.5-Coder-7B-Instruct-AWQ" ./client/local_relay_client.sh
+KILO_BASE_URL="https://<TUNNEL-URL>" \
+KILO_MODEL_ALIAS="Qwen/Qwen2.5-Coder-7B-Instruct-AWQ" \
+./client/local_relay_client.sh
 ```
 
-Script ini akan meminta API key secara tersembunyi, memeriksa koneksi `/v1/models`, membuat konfigurasi sementara di direktori privat, lalu menghapusnya kembali saat sesi berakhir.
+The script asks for your API key privately, checks `/v1/models`, creates a temporary config file, and deletes it when you exit.
 
 ---
 
-## Pengelolaan Branch & Pengembangan
+## Project Layout
 
-Repository ini sudah dilengkapi workflow GitHub Actions (`.github/workflows/validation.yml`) yang memvalidasi branch `dev`, `main`, dan `master` secara otomatis. Kita bisa menjalankan pengujian lokal tanpa GPU dengan perintah:
+```text
+vllm_relay_kit/
+├── .github/workflows/validation.yml   # Automated CI checks (dev, main, master)
+├── client/local_relay_client.sh       # Laptop CLI launcher
+├── notebook/Kilo_AI_Server.ipynb      # Main Colab/Kaggle notebook
+├── src/vllm_relay/
+│   ├── core/                          # Config, GPU check, secrets, logs, API key generator
+│   ├── server/                        # vLLM installer, runner, authenticated gateway
+│   ├── network/                       # Tunnel fallback (cloudflare -> ngrok -> zrok)
+│   └── monitor/                       # Watchdog + keep-alive dashboard + auto-kill
+├── tests/                             # Unit tests (no GPU needed)
+├── pyproject.toml
+└── README.md
+```
+
+---
+
+## Streaming & Auto-Stop Notes
+
+- **Streaming tip:** Cloudflare Quick Tunnels do not guarantee full Server-Sent Events (SSE) support. If streaming cuts off, add `NGROK_AUTHTOKEN` or `ZROK_TOKEN` and change `TUNNEL_PRIORITY` (for example: `ngrok,zrok,cloudflare`).
+- **Auto-stop behavior:** When `KEEP_TUNNEL_ON_MIN` hits zero, the notebook stops the watchdog, closes the tunnel, terminates `vllm` and the gateway, optionally emails logs, and runs `runtime.unassign()` (Colab) plus `SIGKILL` (Colab & Kaggle).
+
+---
+
+## Local Testing (No GPU Required)
 
 ```bash
 python -m pip install -e ".[dev]"
 pytest -q
 bash -n client/local_relay_client.sh
 ```
-
-### Ringkasan Alur Auto-Kill Runtimer
-
-Saat batas waktu `KEEP_TUNNEL_ON_MIN` habis, `ColabKeepAliveDisplay` menjalankan urutan berikut:
-1. Menghentikan `ServiceWatchdog` agar tidak ada proses yang dihidupkan ulang.
-2. Menutup tunnel aktif (`cloudflared`, `ngrok`, atau `zrok`).
-3. Menghentikan proses `vllm` dan gateway (`SIGTERM`, lalu `SIGKILL` jika masih bertahan).
-4. Mengirim email laporan beserta potongan log *(bila `SEND_SHUTDOWN_EMAIL = True`)*.
-5. Menjalankan `google.colab.runtime.unassign()` (di Colab), lalu mengirim **`SIGKILL`** ke PID kernel (`os.kill(os.getpid(), signal.SIGKILL)`) agar kuota GPU Colab/Kaggle langsung berhenti terpakai.
