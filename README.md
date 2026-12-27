@@ -92,6 +92,9 @@ vllm_relay_kit/
 
 ## Streaming & Auto-Stop Notes
 
+Here is screenshot in local WSL, run using Kilo CLI.
+![KILO CLI](./assets/result.png)
+
 - **Streaming tip:** Cloudflare Quick Tunnels do not guarantee full Server-Sent Events (SSE) support. If streaming cuts off, add `NGROK_AUTHTOKEN` or `ZROK_TOKEN` and change `TUNNEL_PRIORITY` (for example: `ngrok,zrok,cloudflare`).
 - **Auto-stop behavior:** When `KEEP_TUNNEL_ON_MIN` hits zero, the notebook stops the watchdog, closes the tunnel, terminates `vllm` and the gateway, optionally emails logs, and runs `runtime.unassign()` (Colab) plus `SIGKILL` (Colab & Kaggle).
 
