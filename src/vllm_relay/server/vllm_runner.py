@@ -71,7 +71,9 @@ class VLLMCommandBuilder:
         return True, "ok"
 
     def resolve_context_len(self, model_name: str) -> int:
-        """Cap context length when large or MoE models run on a single sub-20GB GPU."""
+        """Return configured ``max_model_len`` verbatim when explicitly set."""
+        if self.cfg.max_model_len is not None and self.cfg.max_model_len > 0:
+            return int(self.cfg.max_model_len)
         ctx = self.cfg.effective_ctx_len
         spec = self.catalog.infer(model_name)
         low = model_name.lower()
@@ -119,6 +121,8 @@ class VLLMCommandBuilder:
                 "--gpu-memory-utilization", f"{self.cfg.effective_gpu_mem_util:.2f}",
                 "--max-num-seqs", str(max(1, self.cfg.effective_max_num_seqs)),
             ])
+            if self.cfg.kv_cache_dtype and self._supports_flag("--kv-cache-dtype"):
+                cmd.extend(["--kv-cache-dtype", str(self.cfg.kv_cache_dtype)])
             if self.cfg.enable_chunked_prefill and self._supports_flag("--enable-chunked-prefill"):
                 cmd.append("--enable-chunked-prefill")
             if self.cfg.enforce_eager and self._supports_flag("--enforce-eager"):
@@ -126,11 +130,15 @@ class VLLMCommandBuilder:
         else:
             cmd.extend(["--device", "cpu"])
 
-        tool_parser = (
-            spec.get("tool_parser")
-            if self.cfg.tool_call_parser == "auto"
-            else (None if self.cfg.tool_call_parser == "none" else self.cfg.tool_call_parser)
-        )
+        raw_parser = (self.cfg.tool_call_parser or "").strip().lower()
+        if raw_parser == "auto":
+            tool_parser = spec.get("tool_parser")
+        elif raw_parser in ("", "none"):
+            tool_parser = None
+        elif raw_parser == "kilo":
+            tool_parser = "hermes"
+        else:
+            tool_parser = self.cfg.tool_call_parser
         if tool_parser and self._supports_flag("--enable-auto-tool-choice") and self._supports_flag("--tool-call-parser"):
             cmd.extend(["--enable-auto-tool-choice", "--tool-call-parser", tool_parser])
         return cmd
@@ -267,7 +275,7 @@ class VLLMProcessRunner:
                 proc = self.start(candidate, timeout_sec=timeout_sec)
                 return proc, candidate, self.catalog.infer(candidate)
             except Exception as exc:
-                tail = LoggingManager.tail(self.log_path, n_lines=25)
+                tail = LoggingManager.tail(self.log_path, n_lines=80)
                 self.logger.warning(
                     "Failed launching %s (%s: %s). Trying fallback...\n--- Last lines of %s ---\n%s",
                     candidate,
@@ -290,7 +298,7 @@ class VLLMProcessRunner:
                 proc = await self.astart(candidate, timeout_sec=timeout_sec)
                 return proc, candidate, self.catalog.infer(candidate)
             except Exception as exc:
-                tail = await LoggingManager.atail(self.log_path, n_lines=25)
+                tail = await LoggingManager.atail(self.log_path, n_lines=80)
                 self.logger.warning(
                     "Failed launching %s (%s: %s). Trying fallback...\n--- Last lines of %s ---\n%s",
                     candidate,
