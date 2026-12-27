@@ -1,4 +1,4 @@
-# `vllm_relay_kit`
+# VLLM RELAY KIT - Need no Money for LLM
 
 Run a private **vLLM AI server** on a free **Google Colab** or **Kaggle GPU**, then connect to it from your laptop over a public HTTPS tunnel protected by an API key.
 
