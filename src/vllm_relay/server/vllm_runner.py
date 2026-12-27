@@ -71,12 +71,16 @@ class VLLMCommandBuilder:
         return True, "ok"
 
     def resolve_context_len(self, model_name: str) -> int:
-        """Cap context length when large models run on a single sub-20GB GPU."""
+        """Cap context length when large or MoE models run on a single sub-20GB GPU."""
         ctx = self.cfg.effective_ctx_len
+        spec = self.catalog.infer(model_name)
         low = model_name.lower()
         if self.cfg.effective_mode == "gpu" and self.cfg.gpu_count == 1 and self.cfg.per_gpu_vram_gb < 20:
-            if any(k in low for k in ("14b", "24b", "32b")):
-                return min(ctx, 4096)
+            spec_cap = spec.get("max_ctx_t4")
+            if isinstance(spec_cap, int) and spec_cap > 0:
+                ctx = min(ctx, spec_cap)
+            if any(k in low for k in ("14b", "24b", "32b", "v2-lite", "moe")):
+                ctx = min(ctx, 4096)
         return ctx
 
     def build_command(self, model_name: str, ctx_len: int | None = None, tp_size: int | None = None) -> list[str]:
@@ -107,6 +111,8 @@ class VLLMCommandBuilder:
             cmd.append("--disable-log-stats")
         if quant:
             cmd.extend(["--quantization", quant])
+        if (self.cfg.trust_remote_code or spec.get("trust_remote_code")) and self._supports_flag("--trust-remote-code"):
+            cmd.append("--trust-remote-code")
 
         if self.cfg.effective_mode == "gpu":
             cmd.extend([
@@ -150,7 +156,7 @@ class VLLMHealthClient:
                 return True
         return False
 
-    def wait_until_ready(self, timeout_sec: int = 420, process: subprocess.Popen | None = None) -> None:
+    def wait_until_ready(self, timeout_sec: int = 600, process: subprocess.Popen | None = None) -> None:
         """Poll ``/health`` and ``/v1/models`` until vLLM responds with HTTP 200."""
         deadline = time.time() + timeout_sec
         last_error = None
@@ -167,7 +173,7 @@ class VLLMHealthClient:
                 time.sleep(3)
         raise RuntimeError(f"vLLM did not become ready within {timeout_sec}s ({last_error}).\n{LoggingManager.tail(self.log_file_path)}")
 
-    async def await_until_ready(self, timeout_sec: int = 420, process: subprocess.Popen | None = None) -> None:
+    async def await_until_ready(self, timeout_sec: int = 600, process: subprocess.Popen | None = None) -> None:
         """Asynchronously wait until vLLM passes ``/health`` and ``/v1/models`` checks."""
         deadline = time.monotonic() + timeout_sec
         last_error = None
@@ -204,7 +210,7 @@ class VLLMProcessRunner:
             env.setdefault("VLLM_USE_V1", "0")
         return env
 
-    def start(self, model_name: str, timeout_sec: int = 420) -> subprocess.Popen:
+    def start(self, model_name: str, timeout_sec: int = 600) -> subprocess.Popen:
         """Start vLLM synchronously on loopback and block until healthy."""
         ctx_len = self.builder.resolve_context_len(model_name)
         cmd = self.builder.build_command(model_name, ctx_len=ctx_len)
@@ -227,7 +233,7 @@ class VLLMProcessRunner:
         self.logger.info("vLLM active (PID=%s, model=%s).", process.pid, model_name)
         return process
 
-    async def astart(self, model_name: str, timeout_sec: int = 420) -> subprocess.Popen:
+    async def astart(self, model_name: str, timeout_sec: int = 600) -> subprocess.Popen:
         """Start vLLM asynchronously without blocking the notebook event loop."""
         ctx_len = self.builder.resolve_context_len(model_name)
         cmd = self.builder.build_command(model_name, ctx_len=ctx_len)
@@ -250,7 +256,7 @@ class VLLMProcessRunner:
         self.logger.info("vLLM active (PID=%s, model=%s).", process.pid, model_name)
         return process
 
-    def launch_best_model(self, timeout_sec: int = 420) -> tuple[subprocess.Popen, str, dict[str, Any]]:
+    def launch_best_model(self, timeout_sec: int = 600) -> tuple[subprocess.Popen, str, dict[str, Any]]:
         """Try ordered model candidates until one starts cleanly."""
         for candidate in self.cfg.model_candidates():
             fits, reason = self.builder.check_fit(candidate)
@@ -261,11 +267,19 @@ class VLLMProcessRunner:
                 proc = self.start(candidate, timeout_sec=timeout_sec)
                 return proc, candidate, self.catalog.infer(candidate)
             except Exception as exc:
-                self.logger.warning("Failed launching %s (%s). Trying fallback...", candidate, type(exc).__name__)
+                tail = LoggingManager.tail(self.log_path, n_lines=25)
+                self.logger.warning(
+                    "Failed launching %s (%s: %s). Trying fallback...\n--- Last lines of %s ---\n%s",
+                    candidate,
+                    type(exc).__name__,
+                    str(exc).splitlines()[0] if str(exc) else "",
+                    self.log_path,
+                    tail,
+                )
         LoggingManager.alert(self.logger, "All vLLM launches failed", f"Candidates: {self.cfg.model_candidates()}", level="ERROR")
         raise RuntimeError(f"No vLLM model candidate succeeded. Check log: {self.log_path}")
 
-    async def alaunch_best_model(self, timeout_sec: int = 420) -> tuple[subprocess.Popen, str, dict[str, Any]]:
+    async def alaunch_best_model(self, timeout_sec: int = 600) -> tuple[subprocess.Popen, str, dict[str, Any]]:
         """Async variant of :meth:`launch_best_model`."""
         for candidate in self.cfg.model_candidates():
             fits, reason = self.builder.check_fit(candidate)
@@ -276,7 +290,15 @@ class VLLMProcessRunner:
                 proc = await self.astart(candidate, timeout_sec=timeout_sec)
                 return proc, candidate, self.catalog.infer(candidate)
             except Exception as exc:
-                self.logger.warning("Failed launching %s (%s). Trying fallback...", candidate, type(exc).__name__)
+                tail = await LoggingManager.atail(self.log_path, n_lines=25)
+                self.logger.warning(
+                    "Failed launching %s (%s: %s). Trying fallback...\n--- Last lines of %s ---\n%s",
+                    candidate,
+                    type(exc).__name__,
+                    str(exc).splitlines()[0] if str(exc) else "",
+                    self.log_path,
+                    tail,
+                )
         LoggingManager.alert(self.logger, "All vLLM launches failed", f"Candidates: {self.cfg.model_candidates()}", level="ERROR")
         raise RuntimeError(f"No vLLM model candidate succeeded. Check log: {self.log_path}")
 
@@ -287,7 +309,7 @@ def start_vllm(
     log_path: Path,
     logger: logging.Logger,
     builder: VLLMCommandBuilder | None = None,
-    timeout_sec: int = 420,
+    timeout_sec: int = 600,
 ) -> subprocess.Popen:
     """Convenience wrapper around :meth:`VLLMProcessRunner.start`."""
     runner = VLLMProcessRunner(cfg, log_path, logger)
@@ -300,7 +322,7 @@ def launch_best_model(
     cfg: ServerConfig,
     log_path: Path,
     logger: logging.Logger,
-    timeout_sec: int = 420,
+    timeout_sec: int = 600,
 ) -> tuple[subprocess.Popen, str, dict[str, Any]]:
     """Convenience wrapper around :meth:`VLLMProcessRunner.launch_best_model`."""
     return VLLMProcessRunner(cfg, log_path, logger).launch_best_model(timeout_sec=timeout_sec)
