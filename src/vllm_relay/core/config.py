@@ -23,7 +23,11 @@ from typing import Any
 
 from .secrets import PlatformDetector
 
-DEFAULT_MODEL_ID = "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ"
+DEFAULT_MODEL_ID = "Qwen/Qwen3-4B-AWQ"
+FALLBACK_MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ"
+MAX_MODEL_LEN = 32768
+KV_CACHE_DTYPE = "fp8"
+DEFAULT_TOOL_CALL_PARSER = "hermes"
 
 MODEL_SPECS: dict[str, dict[str, Any]] = {
     # --- All 18 Colab notebook dropdown models ---
@@ -364,10 +368,13 @@ class ServerConfig:
     """
 
     primary_model: str = DEFAULT_MODEL_ID
-    default_ctx_len: int = 8192
+    fallback_model: str = FALLBACK_MODEL
+    default_ctx_len: int = MAX_MODEL_LEN
+    max_model_len: int | None = MAX_MODEL_LEN
+    kv_cache_dtype: str = KV_CACHE_DTYPE
     enable_openai_compat: bool = True
     enable_thinking: bool = True
-    tool_call_parser: str = "auto"
+    tool_call_parser: str = DEFAULT_TOOL_CALL_PARSER
     enable_chunked_prefill: bool = True
     trust_remote_code: bool = False
 
@@ -488,12 +495,12 @@ class ServerConfig:
 
     @property
     def effective_ctx_len(self) -> int:
-        """Context window capped automatically for smaller GPUs or CPU."""
+        """Return configured ``max_model_len`` (honoring explicit config without silent capping)."""
+        if self.max_model_len is not None and self.max_model_len > 0:
+            return int(self.max_model_len)
         if not self.gpus:
             return min(self.default_ctx_len, 2048)
-        if self.effective_tp_size >= 2:
-            return min(self.default_ctx_len, 16384)
-        return min(self.default_ctx_len, 8192)
+        return int(self.default_ctx_len)
 
     @property
     def enforce_eager(self) -> bool:
@@ -501,15 +508,13 @@ class ServerConfig:
         return (not self.gpus) or (0 < self.min_compute_cap < 8.0)
 
     def model_candidates(self) -> list[str]:
-        """Return deduplicated ordered model fallback candidates."""
-        return list(
-            dict.fromkeys(
-                [
-                    self.primary_model,
-                    "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ",
-                    "Qwen/Qwen2.5-7B-Instruct-AWQ",
-                    "Qwen/Qwen2.5-Coder-3B-Instruct-AWQ",
-                    "Qwen/Qwen2.5-1.5B-Instruct",
-                ]
-            )
-        )
+        """Return deduplicated ordered model fallback candidates honoring ``fallback_model``."""
+        candidates = [self.primary_model]
+        if self.fallback_model:
+            candidates.append(self.fallback_model)
+        candidates.extend([
+            "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ",
+            "Qwen/Qwen2.5-Coder-3B-Instruct-AWQ",
+            "Qwen/Qwen2.5-1.5B-Instruct",
+        ])
+        return list(dict.fromkeys(candidates))
