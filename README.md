@@ -6,17 +6,7 @@ Run a private **vLLM AI server** on a free **Google Colab** or **Kaggle GPU**, t
 
 ## How It Works
 
-```text
-Google Colab / Kaggle (GPU)                        Your Laptop
-┌──────────────────────────────────────┐          ┌───────────────────────────┐
-│ notebook/Kilo_AI_Server.ipynb        │          │ client/local_relay_client.sh
-│   └─ imports from src/vllm_relay/    │          │ or curl / OpenAI SDK      │
-│        1. core/    (config & key)    │◄────────►│                           │
-│        2. server/  (vLLM + gateway)  │  HTTPS   │ Base URL: <tunnel>/v1     │
-│        3. network/ (CF→ngrok→zrok)   │          │ Key:      Bearer <key>    │
-│        4. monitor/ (watchdog+timer)  │          │                           │
-└──────────────────────────────────────┘          └───────────────────────────┘
-```
+![Flow overall diagram sistem retry dan alert](./assets/flow_overall.webp)
 
 - **vLLM runs privately** on `127.0.0.1:8000` (never exposed directly).
 - **Gateway protects access** and requires `Authorization: Bearer <API_KEY>` or `X-API-Key: <API_KEY>`.
