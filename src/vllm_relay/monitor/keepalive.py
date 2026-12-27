@@ -1,6 +1,20 @@
-"""Keep-alive HTML dashboard, graceful cleanup, optional email report, and SIGKILL runtime stop."""
+#!/usr/bin/env python3
 from __future__ import annotations
 
+__author__     = "Aryanto"
+__copyright__  = "Copyright 2026, Masterofray/vllm_tunnel_kit"
+__credits__    = ["aryanto"]
+__license__    = "GNU_Public"
+__version__    = "1.0.0"
+__maintainer__ = "masterofray"
+__email__      = "aryanto.dandan@gmail.com"
+__status__     = "Development"
+__created__    = "2026-12-25"
+__modified__   = "2026-12-27"
+
+"""Keep-alive HTML dashboard, cleanup, optional email report, and runtime auto-stop."""
+
+import asyncio
 import html
 import os
 import shutil
@@ -14,11 +28,13 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Callable
 
-from vllm_relay.core.secrets import read_secret
+from ..core.secrets import SecretResolver
 
 
 @dataclass
 class KeepAliveConfig:
+    """Display and probing configuration for :class:`ColabKeepAliveDisplay`."""
+
     refresh_sec: float = 30.0
     probe_timeout_sec: float = 5.0
     history_limit: int = 8
@@ -27,7 +43,7 @@ class KeepAliveConfig:
 
 
 class ColabKeepAliveDisplay:
-    """Dashboard keep-alive berbatas waktu + cleanup service + email opsional + SIGKILL kernel."""
+    """Timed keep-alive dashboard with cleanup, optional email logs, and SIGKILL stop."""
 
     def __init__(
         self,
@@ -58,7 +74,7 @@ class ColabKeepAliveDisplay:
         log_files: list[str | Path] | None = None,
     ) -> None:
         if not isinstance(keep_tunnel_on_min, int) or keep_tunnel_on_min <= 0:
-            raise ValueError("keep_tunnel_on_min harus berupa integer > 0 (menit).")
+            raise ValueError("keep_tunnel_on_min must be a positive integer (minutes).")
 
         self.config = config
         self.platform_name = platform_name
@@ -80,7 +96,7 @@ class ColabKeepAliveDisplay:
         self.cleanup_callbacks = list(cleanup_callbacks) if cleanup_callbacks else []
 
         self.send_email_on_stop = bool(send_email_on_stop)
-        self.email_to = (email_to or read_secret("SMTP_TO") or "").strip()
+        self.email_to = (email_to or SecretResolver.get("SMTP_TO") or "").strip()
         self.email_from = email_from
         self.smtp_password = smtp_password
         self.smtp_password_secret = smtp_password_secret
@@ -96,6 +112,7 @@ class ColabKeepAliveDisplay:
         self._history: list[dict[str, str]] = []
 
     def run(self) -> None:
+        """Run the blocking keep-alive loop until timeout or manual stop."""
         self._stop_event.clear()
         self._terminated = False
         interval = max(10.0, float(self.config.refresh_sec))
@@ -111,7 +128,7 @@ class ColabKeepAliveDisplay:
                 remaining_sec = deadline - time.monotonic()
                 if remaining_sec <= 0:
                     self._terminate_runtime(
-                        reason=f"Batas waktu keep_tunnel_on_min ({self.keep_tunnel_on_min} menit) tercapai."
+                        reason=f"Timeout limit reached ({self.keep_tunnel_on_min} min)."
                     )
                     break
 
@@ -122,7 +139,7 @@ class ColabKeepAliveDisplay:
                 remaining_sec = deadline - time.monotonic()
                 if remaining_sec <= 0:
                     self._terminate_runtime(
-                        reason=f"Batas waktu keep_tunnel_on_min ({self.keep_tunnel_on_min} menit) tercapai."
+                        reason=f"Timeout limit reached ({self.keep_tunnel_on_min} min)."
                     )
                     break
 
@@ -134,14 +151,57 @@ class ColabKeepAliveDisplay:
         finally:
             self._cancel_failsafe()
 
+    async def arun(self) -> None:
+        """Run the keep-alive dashboard asynchronously without blocking the event loop."""
+        self._stop_event.clear()
+        self._terminated = False
+        interval = max(10.0, float(self.config.refresh_sec))
+        duration_sec = float(self.keep_tunnel_on_min) * 60.0
+        base_mono = self._start_mono if self.anchor_to_start_mono else time.monotonic()
+        deadline = base_mono + duration_sec
+        initial_remaining = max(0.0, deadline - time.monotonic())
+        shutdown_clock = time.strftime("%H:%M:%S", time.localtime(time.time() + initial_remaining))
+
+        self._start_failsafe(delay_sec=initial_remaining + 10.0)
+        try:
+            while not self._stop_event.is_set():
+                remaining_sec = deadline - time.monotonic()
+                if remaining_sec <= 0:
+                    await asyncio.to_thread(
+                        self._terminate_runtime,
+                        f"Timeout limit reached ({self.keep_tunnel_on_min} min).",
+                    )
+                    break
+
+                row = await asyncio.to_thread(self._collect_row, remaining_sec)
+                self._push_history(row)
+                self._render(row, remaining_sec=remaining_sec, shutdown_clock=shutdown_clock)
+
+                remaining_sec = deadline - time.monotonic()
+                if remaining_sec <= 0:
+                    await asyncio.to_thread(
+                        self._terminate_runtime,
+                        f"Timeout limit reached ({self.keep_tunnel_on_min} min).",
+                    )
+                    break
+
+                await asyncio.sleep(min(interval, remaining_sec))
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            self._cancel_failsafe()
+            self._render_stopped()
+        finally:
+            self._cancel_failsafe()
+
     def stop(self) -> None:
+        """Cancel the auto-stop timer and exit the loop without killing the kernel."""
         self._cancel_failsafe()
         self._stop_event.set()
 
     def test_email(self) -> tuple[bool, str]:
+        """Send a test email report without stopping the runtime."""
         return self._send_shutdown_email(
-            reason="Uji koneksi email Kilo AI Server (runtime tidak dimatikan).",
-            cleanup_report=["Tidak ada cleanup (mode test)."],
+            reason="Test email notification (runtime NOT stopped).",
+            cleanup_report=["No cleanup (test mode)."],
             is_test=True,
         )
 
@@ -150,7 +210,7 @@ class ColabKeepAliveDisplay:
         timer = threading.Timer(
             max(1.0, delay_sec),
             self._terminate_runtime,
-            kwargs={"reason": f"Fail-safe timer ({self.keep_tunnel_on_min} menit) memicu hard-stop."},
+            kwargs={"reason": f"Fail-safe timer ({self.keep_tunnel_on_min} min) triggered hard stop."},
         )
         timer.daemon = True
         timer.start()
@@ -174,13 +234,13 @@ class ColabKeepAliveDisplay:
         if self.send_email_on_stop:
             email_ok, email_status = self._send_shutdown_email(reason=reason, cleanup_report=cleanup_report)
         else:
-            email_ok, email_status = True, "Dinonaktifkan"
+            email_ok, email_status = True, "Disabled"
 
         try:
             self._render_terminating(
                 reason=reason,
-                cleanup_summary="; ".join(cleanup_report) if cleanup_report else "Tidak ada proses dihentikan.",
-                email_status=f"{'OK' if email_ok else 'GAGAL'} — {email_status}",
+                cleanup_summary="; ".join(cleanup_report) if cleanup_report else "No processes stopped.",
+                email_status=f"{'OK' if email_ok else 'FAILED'} — {email_status}",
             )
         except Exception:
             pass
@@ -250,7 +310,7 @@ class ColabKeepAliveDisplay:
             names = ", ".join(f"{lbl}({pid})" for pid, lbl in matched_pids[:8])
             report.append(f"terminated {len(matched_pids)} proc [{names}] (SIGKILL={forced})")
         else:
-            report.append("tidak ada proses matching cleanup_patterns")
+            report.append("no matching processes found")
         return report
 
     @staticmethod
@@ -297,11 +357,11 @@ class ColabKeepAliveDisplay:
         is_test: bool = False,
     ) -> tuple[bool, str]:
         if not self.email_to:
-            return False, "SHUTDOWN_EMAIL_TO kosong (isi konfigurasi atau secret SMTP_TO)."
-        sender = self.email_from or read_secret("SMTP_USER") or self.email_to
-        password = (self.smtp_password or read_secret(self.smtp_password_secret) or "").strip()
+            return False, "SHUTDOWN_EMAIL_TO is empty (set in config or SMTP_TO secret)."
+        sender = self.email_from or SecretResolver.get("SMTP_USER") or self.email_to
+        password = (self.smtp_password or SecretResolver.get(self.smtp_password_secret) or "").strip()
         if not password:
-            return False, f'Secret "{self.smtp_password_secret}" tidak ditemukan.'
+            return False, f'Secret "{self.smtp_password_secret}" not found.'
         if "gmail.com" in self.smtp_host.lower():
             password = "".join(password.split())
 
@@ -310,20 +370,20 @@ class ColabKeepAliveDisplay:
         history_lines = [
             f"{h['clock']} | GW={h['gw_state']} | WD={h['watchdog']} | RAM={h['ram']} | VRAM={h['vram']} | Disk={h['disk']} | Left={h['remaining']}"
             for h in self._history
-        ] or ["(Belum ada riwayat metrik)"]
+        ] or ["(No metric history recorded)"]
 
         body_parts = [
             f"Status       : {tag}",
             f"Platform     : {self.platform_name}",
-            f"Alasan       : {reason}",
-            f"Model Aktif  : {self.active_model}",
+            f"Reason       : {reason}",
+            f"Active Model : {self.active_model}",
             f"Tunnel       : {self._tunnel_provider_getter()} -> {self._public_url_getter()}",
-            f"Total Uptime : {uptime_min:.1f} menit",
+            f"Total Uptime : {uptime_min:.1f} min",
             "",
             "=== Cleanup Services ===",
             *(f"- {item}" for item in cleanup_report),
             "",
-            "=== Riwayat Metrik ===",
+            "=== Metric History ===",
             *history_lines,
         ]
         attachments: list[tuple[str, bytes]] = []
@@ -356,7 +416,7 @@ class ColabKeepAliveDisplay:
                     server.starttls()
                     server.login(sender, password)
                     server.send_message(msg)
-            return True, f"Terkirim ke {self.email_to}"
+            return True, f"Sent to {self.email_to}"
         except Exception as exc:
             return False, f"{type(exc).__name__}: {exc}"
 
@@ -467,7 +527,7 @@ class ColabKeepAliveDisplay:
             HTML(
                 '<div style="font-family:ui-monospace,monospace;padding:8px 12px;'
                 'border-left:3px solid #eab308;color:#e4e4e7;background:#18181b;">'
-                'Display dihentikan manual. Timer auto-kill dibatalkan; vLLM, gateway, dan tunnel masih aktif.'
+                'Display stopped manually. Auto-stop timer canceled; vLLM, gateway, and tunnel remain active.'
                 '</div>'
             ),
             update=True,
@@ -482,10 +542,10 @@ class ColabKeepAliveDisplay:
                 '<div style="font-family:ui-monospace,monospace;padding:10px 12px;'
                 'border-left:3px solid #dc2626;color:#fafafa;background:#18181b;font-size:12px;">'
                 f'<strong>[{now_str}] HARD STOP RUNTIME ({html.escape(self.platform_name)})</strong><br/>'
-                f'<span style="color:#fca5a5;">Alasan: {html.escape(reason)}</span><br/>'
+                f'<span style="color:#fca5a5;">Reason: {html.escape(reason)}</span><br/>'
                 f'<span style="color:#d4d4d8;">Cleanup: {html.escape(cleanup_summary)}</span><br/>'
                 f'<span style="color:#d4d4d8;">Email: {html.escape(email_status)}</span><br/>'
-                '<span style="color:#a1a1aa;">Menjalankan unassign (Colab) + SIGKILL ke kernel...</span>'
+                '<span style="color:#a1a1aa;">Running Colab unassign + SIGKILL on kernel...</span>'
                 '</div>'
             ),
             update=True,
