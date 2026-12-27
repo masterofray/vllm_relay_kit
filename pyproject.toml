@@ -1,26 +1,53 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
+requires        = ["setuptools>=68", "wheel"]
+build-backend   = "setuptools.build_meta"
 
 [project]
-name = "vllm-relay"
-version = "0.3.0"
-description = "Modular vLLM AI server, authenticated gateway, multi-tunnel fallback, and auto-kill runtime for Google Colab & Kaggle"
-readme = "README.md"
-requires-python = ">=3.10"
-authors = [{ name = "masterofray" }]
-dependencies = [
-    "requests>=2.31,<3",
-]
+name            = "vllm-relay-kit"
+version         = "1.0.0"
+description     = "Modular async vLLM AI server, authenticated gateway, multi-tunnel fallback, and auto-kill runtime for Google Colab & Kaggle"
+readme          = "README.md"
+requires-python = ">=3.10,<3.15"
+license         = { text = "GPL-3.0-or-later" }
+authors         = [{ name = "Aryanto", email = "aryanto.dandan@gmail.com" }]
+maintainers     = [{ name = "masterofray", email = "aryanto.dandan@gmail.com" }]
+keywords        = ["vllm", "colab", "kaggle", 
+                   "tunnel", "cloudflare", "ngrok", 
+                   "zrok", "openai-compatible"]
+classifiers     = ["Development Status :: 4 - Beta",
+                   "Intended Audience :: Developers",
+                   "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+                   "Operating System :: OS Independent",
+                   "Programming Language :: Python :: 3",
+                   "Programming Language :: Python :: 3.10",
+                   "Programming Language :: Python :: 3.11",
+                   "Programming Language :: Python :: 3.12",
+                   "Programming Language :: Python :: 3.13",
+                   "Programming Language :: Python :: 3.14",
+                   "Topic :: Scientific/Engineering :: Artificial Intelligence"]
+dependencies    = []
 
 [project.optional-dependencies]
-tunnels = ["pyngrok>=7.2,<8"]
-dev = ["pytest>=8", "nbformat>=5.10"]
+tunnels         = ["pyngrok>=7.2,<8"]
+notebook        = ["ipython>=8.0", "nbformat>=5.10"]
+dev             = ["pytest>=8.0",
+                   "nbformat>=5.10",
+                   "pyyaml>=6.0"]
+all             = ["vllm-relay[tunnels,notebook,dev]"]
+
+[project.urls]
+Homepage        = "https://github.com/masterofray/vllm_relay_kit"
+Website         = "https://arydatalabs.pages.dev"
+Repository      = "https://github.com/masterofray/vllm_relay_kit"
+Issues          = "https://github.com/masterofray/vllm_relay_kit/issues"
+
+[tool.setuptools]
+package-dir     = { "" = "src" }
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where           = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-addopts = "-ra"
+testpaths       = ["tests"]
+pythonpath      = ["src"]
+addopts         = "-ra"
