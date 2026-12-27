@@ -29,6 +29,9 @@ flowchart TD
     N -->|No| P[Keep VM running until you stop it]
 ```
 
+or in part more simple:
+![Local Clients diagram](./assets/localclients.webp)
+
 ## Prerequisites
 
 - **Required for all modes**: `curl`, `python3`, and Kilo CLI (`npm install -g @kilocode/cli`).
