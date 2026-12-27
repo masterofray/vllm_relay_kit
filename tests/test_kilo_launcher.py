@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
+"""End-to-end test for client/local_relay_client.sh using a mock kilo CLI."""
+
 from __future__ import annotations
 
 __author__     = "Aryanto"
-__copyright__  = "Copyright 2026, Masterofray/vllm_tunnel_kit"
+__copyright__  = "Copyright 2026, Masterofray/vllm_relay_kit"
 __credits__    = ["aryanto"]
 __license__    = "GNU_Public"
 __version__    = "1.0.0"
@@ -10,8 +12,7 @@ __maintainer__ = "masterofray"
 __email__      = "aryanto.dandan@gmail.com"
 __status__     = "Development"
 __created__    = "2026-12-25"
-__modified__   = "2026-12-26"
-
+__modified__   = "2026-12-27"
 
 import json
 import os
@@ -21,11 +22,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER_PATH = REPO_ROOT / "client" / "local_relay_client.sh"
 TEST_TOKEN = "launcher-test-token-with-at-least-24-characters"
 
 
 class ModelHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
+    """Mock /v1/models endpoint enforcing Bearer authentication."""
+
+    def do_GET(self) -> None:
         if self.path != "/v1/models":
             self.send_error(404)
             return
@@ -39,11 +43,14 @@ class ModelHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, *_args):
+    def log_message(self, *_args) -> None:
         return
 
 
-def test_launcher_builds_private_kilo_config_and_runs(tmp_path):
+def test_launcher_builds_private_kilo_config_and_runs(tmp_path: Path) -> None:
+    """local_relay_client.sh validates /v1/models, writes temp config, and removes it on exit."""
+    assert LAUNCHER_PATH.is_file(), f"Launcher script not found at {LAUNCHER_PATH}"
+
     server = ThreadingHTTPServer(("127.0.0.1", 0), ModelHandler)
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
@@ -82,7 +89,7 @@ def test_launcher_builds_private_kilo_config_and_runs(tmp_path):
     )
     try:
         result = subprocess.run(
-            ["bash", str(REPO_ROOT / "client" / "local_relay_client.sh"), "--version"],
+            ["bash", str(LAUNCHER_PATH), "--version"],
             cwd=REPO_ROOT,
             env=env,
             text=True,
