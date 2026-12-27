@@ -21,6 +21,10 @@ configuration, and cryptographically secure API key generation.
 
 from .config import (
     DEFAULT_MODEL_ID,
+    FALLBACK_MODEL,
+    MAX_MODEL_LEN,
+    KV_CACHE_DTYPE,
+    DEFAULT_TOOL_CALL_PARSER,
     MODEL_SPECS,
     GPUInfo,
     HardwareDetector,
@@ -35,6 +39,10 @@ from .token import ApiTokenGenerator, TokenConfig, TokenService, resolve_gateway
 
 __all__ = [
     "DEFAULT_MODEL_ID",
+    "FALLBACK_MODEL",
+    "MAX_MODEL_LEN",
+    "KV_CACHE_DTYPE",
+    "DEFAULT_TOOL_CALL_PARSER",
     "MODEL_SPECS",
     "PlatformDetector",
     "SecretResolver",

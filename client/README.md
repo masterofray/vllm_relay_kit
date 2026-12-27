@@ -1,4 +1,4 @@
-# Client Tools (`client/`)
+# Run Client Tools
 
 This folder holds the scripts you run on your laptop to connect the Kilo CLI to a remote `vllm_relay` v0.4.0 server running on Google Colab or Kaggle.
 
@@ -28,9 +28,10 @@ flowchart TD
     N -->|Yes| O[Run colab stop]
     N -->|No| P[Keep VM running until you stop it]
 ```
+<br/>
 
-or in part more simple:
-![Local Clients diagram](./assets/localclients.webp)
+or in part more simple:<br/>
+![Local Clients diagram](../assets/localclients.webp)
 
 ## Prerequisites
 

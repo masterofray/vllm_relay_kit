@@ -37,7 +37,7 @@ Add secrets in **Colab Secrets** (🔑 icon on the left sidebar) or **Kaggle Add
 
 1. Open `notebook/Kilo_AI_Server.ipynb` in Google Colab or Kaggle.
 2. Select a **GPU runtime** (recommended: **T4 GPU**).
-3. In **Step 0**, pick your branch (`dev`, `main`, or `master`).
+3. In **Step 0**, pick your branch (`dev` or `master`).
 4. *(Optional)* Add any secrets from the table above.
 5. Run all cells from **Step 0** to **Step 6** in order.
 6. Copy the **API Key** (Step 2) and **Public URL** (Step 5) to use on your laptop.
@@ -91,6 +91,9 @@ vllm_relay_kit/
 ---
 
 ## Streaming & Auto-Stop Notes
+
+Here is screenshot in local WSL, run using Kilo CLI.
+![KILO CLI](./assets/result.png)
 
 - **Streaming tip:** Cloudflare Quick Tunnels do not guarantee full Server-Sent Events (SSE) support. If streaming cuts off, add `NGROK_AUTHTOKEN` or `ZROK_TOKEN` and change `TUNNEL_PRIORITY` (for example: `ngrok,zrok,cloudflare`).
 - **Auto-stop behavior:** When `KEEP_TUNNEL_ON_MIN` hits zero, the notebook stops the watchdog, closes the tunnel, terminates `vllm` and the gateway, optionally emails logs, and runs `runtime.unassign()` (Colab) plus `SIGKILL` (Colab & Kaggle).

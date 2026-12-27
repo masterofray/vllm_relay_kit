@@ -23,6 +23,10 @@ Provides layered components designed for Google Colab and Kaggle GPU runtimes:
 
 from .core import (
     DEFAULT_MODEL_ID,
+    FALLBACK_MODEL,
+    MAX_MODEL_LEN,
+    KV_CACHE_DTYPE,
+    DEFAULT_TOOL_CALL_PARSER,
     MODEL_SPECS,
     ApiTokenGenerator,
     GPUInfo,
@@ -75,6 +79,10 @@ __all__ = [
     "__version__",
     # core
     "DEFAULT_MODEL_ID",
+    "FALLBACK_MODEL",
+    "MAX_MODEL_LEN",
+    "KV_CACHE_DTYPE",
+    "DEFAULT_TOOL_CALL_PARSER",
     "MODEL_SPECS",
     "PlatformDetector",
     "SecretResolver",
