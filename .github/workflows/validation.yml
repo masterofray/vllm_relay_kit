@@ -1,0 +1,110 @@
+name: Script Validation
+
+on:
+  push:
+    branches: [dev, master]
+  workflow_dispatch:
+    inputs:
+      python_version:
+        description: "Python version to test ('all' runs full matrix)"
+        required: true
+        type: choice
+        default: "all"
+        options:
+          - "all"
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
+      run_notebook_check:
+        description: "Validate notebook JSON schema and cell syntax"
+        required: false
+        type: boolean
+        default: true
+      pytest_args:
+        description: "Extra arguments for pytest"
+        required: false
+        type: string
+        default: "-v"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: >-
+          ${{
+            (github.event_name == 'workflow_dispatch' && inputs.python_version != 'all')
+            && fromJSON(format('["{0}"]', inputs.python_version))
+            || fromJSON('["3.11", "3.12", "3.13", "3.14"]')
+          }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" nbformat
+
+      - name: Run unit tests
+        env:
+          PYTEST_ARGS: ${{ github.event_name == 'workflow_dispatch' && inputs.pytest_args || '-v' }}
+        run: pytest $PYTEST_ARGS
+
+      - name: Verify package import
+        run: |
+          python -c "import vllm_relay; print('vllm_relay version:', getattr(vllm_relay, '__version__', 'unknown'))"
+
+      - name: Validate laptop launcher shell script
+        run: bash -n client/local_relay_client.sh
+
+      - name: Validate Python syntax
+        run: python -m compileall -q src tests
+
+      - name: Validate notebook JSON schema and cell syntax
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_notebook_check }}
+        run: |
+          python - <<'PY'
+          import ast
+          import json
+          from pathlib import Path
+          import nbformat
+
+          path = Path("notebook/Kilo_AI_Server.ipynb")
+          raw = path.read_text(encoding="utf-8")
+          # Strict JSON check catches duplicate braces or malformed escapes early
+          json.loads(raw)
+
+          nb = nbformat.reads(raw, as_version=4)
+          nbformat.validate(nb)
+
+          for idx, cell in enumerate(nb.cells):
+              if cell.cell_type != "code":
+                  continue
+              source = cell.source
+              # Support top-level await used in Colab/Jupyter async cells
+              compile(
+                  source,
+                  filename=f"{path}:cell-{idx}",
+                  mode="exec",
+                  flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT | ast.PyCF_ONLY_AST,
+              )
+          print(f"Validated {len(nb.cells)} cells in {path}")
+          PY
