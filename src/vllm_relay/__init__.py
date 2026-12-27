@@ -1,40 +1,122 @@
-"""Kilo AI Server modular package for Google Colab & Kaggle GPU runtimes."""
+#!/usr/bin/env python3
 from __future__ import annotations
 
-from vllm_relay.core.config import MODEL_SPECS, GPUInfo, ServerConfig, infer_model_spec
-from vllm_relay.core.logging_utils import send_alert, setup_logger
-from vllm_relay.core.secrets import detect_platform, read_secret
-from vllm_relay.core.token import ApiTokenGenerator, TokenConfig, resolve_gateway_token
-from vllm_relay.monitor.keepalive import ColabKeepAliveDisplay, KeepAliveConfig
-from vllm_relay.monitor.watchdog import ServiceWatchdog
-from vllm_relay.network.tunnel import TunnelManager
-from vllm_relay.server.gateway import GatewayConfig, gateway_get_json, start_gateway
-from vllm_relay.server.vllm_installer import VLLMPackageInstaller
-from vllm_relay.server.vllm_runner import VLLMCommandBuilder, VLLMHealthClient, start_vllm
+__author__     = "Aryanto"
+__copyright__  = "Copyright 2026, Masterofray/vllm_tunnel_kit"
+__credits__    = ["aryanto"]
+__license__    = "GNU_Public"
+__version__    = "1.0.0"
+__maintainer__ = "masterofray"
+__email__      = "aryanto.dandan@gmail.com"
+__status__     = "Development"
+__created__    = "2026-12-25"
+__modified__   = "2026-12-27"
 
-__version__ = "0.3.0"
+"""vllm_relay: Modular vLLM inference server, authenticated gateway, and tunnel kit.
+
+Provides layered components designed for Google Colab and Kaggle GPU runtimes:
+- ``core``: Platform detection, secrets, logging, hardware/model config, and API keys.
+- ``server``: vLLM installer, command builder/launcher, and authenticated HTTP gateway.
+- ``network``: Multi-provider HTTPS tunnel manager with fallback (cloudflare -> ngrok -> zrok).
+- ``monitor``: Watchdog auto-restarter and keep-alive dashboard with runtime auto-stop.
+"""
+
+from .core import (
+    DEFAULT_MODEL_ID,
+    MODEL_SPECS,
+    ApiTokenGenerator,
+    GPUInfo,
+    HardwareDetector,
+    LoggingManager,
+    ModelCatalog,
+    PlatformDetector,
+    SecretResolver,
+    ServerConfig,
+    TokenConfig,
+    TokenService,
+    detect_gpus,
+    detect_platform,
+    infer_model_spec,
+    read_secret,
+    resolve_gateway_token,
+    send_alert,
+    setup_logger,
+    tail_file,
+)
+from .monitor import ColabKeepAliveDisplay, KeepAliveConfig, ServiceWatchdog
+from .network import (
+    CloudflareTunnelProvider,
+    NgrokTunnelProvider,
+    TunnelManager,
+    TunnelProvider,
+    ZrokTunnelProvider,
+)
+from .server import (
+    GatewayConfig,
+    GatewayProcessManager,
+    LegacyOllamaAdapter,
+    RequestNormalizer,
+    ReusableThreadingHTTPServer,
+    VLLMCommandBuilder,
+    VLLMHealthClient,
+    VLLMPackageInstaller,
+    VLLMProcessRunner,
+    VLLMUpstreamClient,
+    create_server,
+    gateway_get_json,
+    launch_best_model,
+    start_gateway,
+    start_vllm,
+)
+
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
-    "ServerConfig",
-    "GPUInfo",
+    # core
+    "DEFAULT_MODEL_ID",
     "MODEL_SPECS",
-    "infer_model_spec",
+    "PlatformDetector",
+    "SecretResolver",
+    "LoggingManager",
+    "HardwareDetector",
+    "ModelCatalog",
+    "GPUInfo",
+    "ServerConfig",
+    "TokenConfig",
+    "ApiTokenGenerator",
+    "TokenService",
     "detect_platform",
     "read_secret",
     "setup_logger",
     "send_alert",
-    "TokenConfig",
-    "ApiTokenGenerator",
+    "tail_file",
+    "detect_gpus",
+    "infer_model_spec",
     "resolve_gateway_token",
+    # server
     "VLLMPackageInstaller",
     "VLLMCommandBuilder",
     "VLLMHealthClient",
+    "VLLMProcessRunner",
     "start_vllm",
+    "launch_best_model",
     "GatewayConfig",
+    "VLLMUpstreamClient",
+    "RequestNormalizer",
+    "LegacyOllamaAdapter",
+    "ReusableThreadingHTTPServer",
+    "GatewayProcessManager",
+    "create_server",
     "gateway_get_json",
     "start_gateway",
+    # network
+    "TunnelProvider",
+    "CloudflareTunnelProvider",
+    "NgrokTunnelProvider",
+    "ZrokTunnelProvider",
     "TunnelManager",
+    # monitor
     "ServiceWatchdog",
     "KeepAliveConfig",
     "ColabKeepAliveDisplay",
