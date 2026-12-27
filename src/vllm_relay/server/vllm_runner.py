@@ -85,7 +85,7 @@ class VLLMCommandBuilder:
                 ctx = min(ctx, 4096)
         return ctx
 
-    def build_command(self, model_name: str, ctx_len: int | None = None, tp_size: int | None = None) -> list[str]:
+    def build_command(self, model_name: str, ctx_len: int | None = None, tp_size: int | None = None, kv_cache_dtype: str | None = None) -> list[str]:
         """Construct the ``python -m vllm.entrypoints.openai.api_server`` CLI list."""
         spec = self.catalog.infer(model_name)
         quant = spec.get("quant")
@@ -121,8 +121,9 @@ class VLLMCommandBuilder:
                 "--gpu-memory-utilization", f"{self.cfg.effective_gpu_mem_util:.2f}",
                 "--max-num-seqs", str(max(1, self.cfg.effective_max_num_seqs)),
             ])
-            if self.cfg.kv_cache_dtype and self._supports_flag("--kv-cache-dtype"):
-                cmd.extend(["--kv-cache-dtype", str(self.cfg.kv_cache_dtype)])
+            effective_kv = self.cfg.kv_cache_dtype if kv_cache_dtype is None else kv_cache_dtype
+            if effective_kv and effective_kv != "auto" and self._supports_flag("--kv-cache-dtype"):
+                cmd.extend(["--kv-cache-dtype", str(effective_kv)])
             if self.cfg.enable_chunked_prefill and self._supports_flag("--enable-chunked-prefill"):
                 cmd.append("--enable-chunked-prefill")
             if self.cfg.enforce_eager and self._supports_flag("--enforce-eager"):
@@ -200,8 +201,47 @@ class VLLMHealthClient:
         raise RuntimeError(f"vLLM did not become ready within {timeout_sec}s ({last_error}).\n{tail}")
 
 
+def _extract_root_cause(log_path: Path, n_lines: int = 200) -> str:
+    """Extract a concise one-line root cause from a vLLM log, skipping wrapper tracebacks."""
+    tail = LoggingManager.tail(log_path, n_lines=n_lines)
+    if not tail:
+        return "log kosong atau tidak terbaca"
+    ignore = (
+        "Engine core initialization failed. See root cause above.",
+        "Failed core proc(s):",
+    )
+    error_prefixes = (
+        "ValueError:",
+        "RuntimeError:",
+        "torch.OutOfMemoryError:",
+        "OutOfMemoryError:",
+        "ImportError:",
+        "ModuleNotFoundError:",
+        "FileNotFoundError:",
+        "KeyError:",
+        "TypeError:",
+        "OSError:",
+        "AssertionError:",
+        "CUDA out of memory",
+    )
+    candidates = []
+    for raw in tail.splitlines():
+        line = raw.strip()
+        if not line or any(tok in line for tok in ignore):
+            continue
+        if any(line.startswith(p) or p in line for p in error_prefixes):
+            candidates.append(line)
+    if candidates:
+        return candidates[-1][:240]
+    for raw in reversed(tail.splitlines()):
+        line = raw.strip()
+        if line and not any(tok in line for tok in ignore):
+            return line[:240]
+    return "error tidak teridentifikasi (cek file log)"
+
+
 class VLLMProcessRunner:
-    """Manages launching vLLM subprocesses and selecting fallback model candidates."""
+    """Manages launching vLLM subprocesses with smart failover and concise error logging."""
 
     def __init__(self, cfg: ServerConfig, log_path: Path, logger: logging.Logger) -> None:
         self.cfg = cfg
@@ -218,13 +258,65 @@ class VLLMProcessRunner:
             env.setdefault("VLLM_USE_V1", "0")
         return env
 
-    def start(self, model_name: str, timeout_sec: int = 600) -> subprocess.Popen:
+    def _attempt_profiles(self, model_name: str) -> list[tuple[int, str]]:
+        """Build deduplicated (ctx_len, kv_cache_dtype) failover profiles for a model."""
+        primary_ctx = self.builder.resolve_context_len(model_name)
+        primary_kv = str(self.cfg.kv_cache_dtype or "auto").strip().lower()
+        raw_profiles: list[tuple[int, str]] = [
+            (primary_ctx, primary_kv),
+            (primary_ctx, "auto"),
+            (min(primary_ctx, 16384), "auto"),
+            (min(primary_ctx, 8192), "auto"),
+        ]
+        seen: set[tuple[int, str]] = set()
+        profiles: list[tuple[int, str]] = []
+        for ctx, kv in raw_profiles:
+            if ctx <= 0:
+                continue
+            key = (ctx, kv)
+            if key not in seen:
+                seen.add(key)
+                profiles.append(key)
+        return profiles
+
+    def _report_failure(self, candidate: str, ctx_len: int, kv_dtype: str, exc: Exception, send_alert: bool = False) -> str:
+        """Log only the concise root cause and optionally send the full log tail via alert/email."""
+        summary = _extract_root_cause(self.log_path, n_lines=220)
+        if not summary or summary == "log kosong atau tidak terbaca":
+            first_line = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+            summary = first_line[:240]
+        self.logger.error(
+            "Gagal menjalankan %s (ctx=%d, kv=%s): %s | log=%s",
+            candidate, ctx_len, kv_dtype, summary, self.log_path.name,
+        )
+        if send_alert:
+            tail = LoggingManager.tail(self.log_path, n_lines=60)
+            body = (
+                f"Model: {candidate}\n"
+                f"Config: ctx={ctx_len}, kv_cache_dtype={kv_dtype}\n"
+                f"Root cause: {summary}\n\n"
+                f"--- Tail {self.log_path.name} ---\n{tail}"
+            )
+            LoggingManager.alert(self.logger, f"vLLM error: {candidate}", body, level="ERROR")
+        return summary
+
+    def start(
+        self,
+        model_name: str,
+        timeout_sec: int = 600,
+        ctx_len: int | None = None,
+        kv_cache_dtype: str | None = None,
+    ) -> subprocess.Popen:
         """Start vLLM synchronously on loopback and block until healthy."""
-        ctx_len = self.builder.resolve_context_len(model_name)
-        cmd = self.builder.build_command(model_name, ctx_len=ctx_len)
+        resolved_ctx = ctx_len or self.builder.resolve_context_len(model_name)
+        resolved_kv = self.cfg.kv_cache_dtype if kv_cache_dtype is None else kv_cache_dtype
+        cmd = self.builder.build_command(model_name, ctx_len=resolved_ctx, kv_cache_dtype=resolved_kv)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = open(self.log_path, "a", encoding="utf-8")
-        self.logger.info("Starting vLLM: model=%s | ctx=%d | tp=%d", model_name, ctx_len, self.cfg.effective_tp_size)
+        self.logger.info(
+            "Starting vLLM: model=%s | ctx=%d | kv=%s | tp=%d",
+            model_name, resolved_ctx, resolved_kv, self.cfg.effective_tp_size,
+        )
         process = subprocess.Popen(cmd, env=self._build_env(), stdout=log_handle, stderr=subprocess.STDOUT)
         try:
             self.health.wait_until_ready(timeout_sec=timeout_sec, process=process)
@@ -238,16 +330,26 @@ class VLLMProcessRunner:
             raise
         finally:
             log_handle.close()
-        self.logger.info("vLLM active (PID=%s, model=%s).", process.pid, model_name)
+        self.logger.info("vLLM active (PID=%s, model=%s, ctx=%d, kv=%s).", process.pid, model_name, resolved_ctx, resolved_kv)
         return process
 
-    async def astart(self, model_name: str, timeout_sec: int = 600) -> subprocess.Popen:
+    async def astart(
+        self,
+        model_name: str,
+        timeout_sec: int = 600,
+        ctx_len: int | None = None,
+        kv_cache_dtype: str | None = None,
+    ) -> subprocess.Popen:
         """Start vLLM asynchronously without blocking the notebook event loop."""
-        ctx_len = self.builder.resolve_context_len(model_name)
-        cmd = self.builder.build_command(model_name, ctx_len=ctx_len)
+        resolved_ctx = ctx_len or self.builder.resolve_context_len(model_name)
+        resolved_kv = self.cfg.kv_cache_dtype if kv_cache_dtype is None else kv_cache_dtype
+        cmd = self.builder.build_command(model_name, ctx_len=resolved_ctx, kv_cache_dtype=resolved_kv)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = open(self.log_path, "a", encoding="utf-8")
-        self.logger.info("Starting vLLM (async): model=%s | ctx=%d | tp=%d", model_name, ctx_len, self.cfg.effective_tp_size)
+        self.logger.info(
+            "Starting vLLM (async): model=%s | ctx=%d | kv=%s | tp=%d",
+            model_name, resolved_ctx, resolved_kv, self.cfg.effective_tp_size,
+        )
         process = subprocess.Popen(cmd, env=self._build_env(), stdout=log_handle, stderr=subprocess.STDOUT)
         try:
             await self.health.await_until_ready(timeout_sec=timeout_sec, process=process)
@@ -261,55 +363,47 @@ class VLLMProcessRunner:
             raise
         finally:
             log_handle.close()
-        self.logger.info("vLLM active (PID=%s, model=%s).", process.pid, model_name)
+        self.logger.info("vLLM active (PID=%s, model=%s, ctx=%d, kv=%s).", process.pid, model_name, resolved_ctx, resolved_kv)
         return process
 
     def launch_best_model(self, timeout_sec: int = 600) -> tuple[subprocess.Popen, str, dict[str, Any]]:
-        """Try ordered model candidates until one starts cleanly."""
+        """Try ordered model candidates with automatic (kv_cache_dtype, ctx_len) failover."""
+        errors: list[str] = []
         for candidate in self.cfg.model_candidates():
             fits, reason = self.builder.check_fit(candidate)
             if not fits:
                 self.logger.warning("Skipping %s: %s.", candidate, reason)
                 continue
-            try:
-                proc = self.start(candidate, timeout_sec=timeout_sec)
-                return proc, candidate, self.catalog.infer(candidate)
-            except Exception as exc:
-                tail = LoggingManager.tail(self.log_path, n_lines=80)
-                self.logger.warning(
-                    "Failed launching %s (%s: %s). Trying fallback...\n--- Last lines of %s ---\n%s",
-                    candidate,
-                    type(exc).__name__,
-                    str(exc).splitlines()[0] if str(exc) else "",
-                    self.log_path,
-                    tail,
-                )
-        LoggingManager.alert(self.logger, "All vLLM launches failed", f"Candidates: {self.cfg.model_candidates()}", level="ERROR")
-        raise RuntimeError(f"No vLLM model candidate succeeded. Check log: {self.log_path}")
+            for ctx_len, kv_dtype in self._attempt_profiles(candidate):
+                try:
+                    proc = self.start(candidate, timeout_sec=timeout_sec, ctx_len=ctx_len, kv_cache_dtype=kv_dtype)
+                    return proc, candidate, self.catalog.infer(candidate)
+                except Exception as exc:
+                    summary = self._report_failure(candidate, ctx_len, kv_dtype, exc, send_alert=False)
+                    errors.append(f"{candidate} (ctx={ctx_len}, kv={kv_dtype}): {summary}")
+        detail = "\n".join(errors[-10:]) or "no candidates fit"
+        LoggingManager.alert(self.logger, "All vLLM launches failed", f"{detail}\n\n{LoggingManager.tail(self.log_path, n_lines=60)}", level="ERROR")
+        raise RuntimeError(f"Ada error saat menjalankan seluruh kandidat model vLLM. Cek email atau {self.log_path}")
 
     async def alaunch_best_model(self, timeout_sec: int = 600) -> tuple[subprocess.Popen, str, dict[str, Any]]:
-        """Async variant of :meth:`launch_best_model`."""
+        """Async variant of :meth:`launch_best_model` with smart failover and concise logs."""
+        errors: list[str] = []
         for candidate in self.cfg.model_candidates():
             fits, reason = self.builder.check_fit(candidate)
             if not fits:
                 self.logger.warning("Skipping %s: %s.", candidate, reason)
                 continue
-            try:
-                proc = await self.astart(candidate, timeout_sec=timeout_sec)
-                return proc, candidate, self.catalog.infer(candidate)
-            except Exception as exc:
-                tail = await LoggingManager.atail(self.log_path, n_lines=80)
-                self.logger.warning(
-                    "Failed launching %s (%s: %s). Trying fallback...\n--- Last lines of %s ---\n%s",
-                    candidate,
-                    type(exc).__name__,
-                    str(exc).splitlines()[0] if str(exc) else "",
-                    self.log_path,
-                    tail,
-                )
-        LoggingManager.alert(self.logger, "All vLLM launches failed", f"Candidates: {self.cfg.model_candidates()}", level="ERROR")
-        raise RuntimeError(f"No vLLM model candidate succeeded. Check log: {self.log_path}")
-
+            for ctx_len, kv_dtype in self._attempt_profiles(candidate):
+                try:
+                    proc = await self.astart(candidate, timeout_sec=timeout_sec, ctx_len=ctx_len, kv_cache_dtype=kv_dtype)
+                    return proc, candidate, self.catalog.infer(candidate)
+                except Exception as exc:
+                    summary = self._report_failure(candidate, ctx_len, kv_dtype, exc, send_alert=False)
+                    errors.append(f"{candidate} (ctx={ctx_len}, kv={kv_dtype}): {summary}")
+        detail = "\n".join(errors[-10:]) or "no candidates fit"
+        tail = await LoggingManager.atail(self.log_path, n_lines=60)
+        LoggingManager.alert(self.logger, "All vLLM launches failed", f"{detail}\n\n{tail}", level="ERROR")
+        raise RuntimeError(f"Ada error saat menjalankan seluruh kandidat model vLLM. Cek email atau {self.log_path}")
 
 def start_vllm(
     cfg: ServerConfig,
