@@ -30,7 +30,7 @@ flowchart TD
 ```
 <br/>
 
-or in part more simple:
+or in part more simple:<br/>
 ![Local Clients diagram](../assets/localclients.webp)
 
 ## Prerequisites
