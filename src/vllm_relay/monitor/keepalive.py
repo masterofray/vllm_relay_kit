@@ -545,7 +545,7 @@ class ColabKeepAliveDisplay:
                 f'<span style="color:#fca5a5;">Reason: {html.escape(reason)}</span><br/>'
                 f'<span style="color:#d4d4d8;">Cleanup: {html.escape(cleanup_summary)}</span><br/>'
                 f'<span style="color:#d4d4d8;">Email: {html.escape(email_status)}</span><br/>'
-                '<span style="color:#a1a1aa;">Running Colab unassign + SIGKILL on kernel...</span>'
+                f'<span style="color:#a1a1aa;">{"Running Colab unassign + SIGKILL on kernel..." if self.is_colab else "Terminating kernel (SIGKILL)..."}</span>'
                 '</div>'
             ),
             update=True,
@@ -569,8 +569,14 @@ class ColabKeepAliveDisplay:
             ).strip()
             if not out:
                 return 0.0
-            used, total = [float(v.strip()) for v in out.splitlines()[0].split(",")]
-            return (used / total) * 100.0 if total > 0 else 0.0
+            used_total = 0.0
+            cap_total = 0.0
+            for line in out.splitlines():
+                parts = [p.strip() for p in line.split(",")]
+                if len(parts) >= 2:
+                    used_total += float(parts[0])
+                    cap_total += float(parts[1])
+            return (used_total / cap_total) * 100.0 if cap_total > 0 else 0.0
         except Exception:
             return 0.0
 
