@@ -63,9 +63,17 @@ class VLLMCommandBuilder:
     def check_fit(self, model_name: str) -> tuple[bool, str]:
         """Check whether free disk space and VRAM satisfy estimated model requirements."""
         spec = self.catalog.infer(model_name)
-        free_gb = shutil.disk_usage(self.cfg.disk_mount_path).free / (1024.0 ** 3)
+        disk_path = self.cfg.disk_mount_path
+        hf_home = os.getenv("HF_HOME", "").strip()
+        if hf_home:
+            probe = Path(hf_home)
+            while not probe.exists() and probe != probe.parent:
+                probe = probe.parent
+            if probe.exists():
+                disk_path = str(probe)
+        free_gb = shutil.disk_usage(disk_path).free / (1024.0 ** 3)
         if free_gb < spec["disk_gb"]:
-            return False, f"needs ~{spec['disk_gb']:.1f}GB disk at {self.cfg.disk_mount_path}, free {free_gb:.1f}GB"
+            return False, f"needs ~{spec['disk_gb']:.1f}GB disk at {disk_path}, free {free_gb:.1f}GB"
         if self.cfg.effective_mode == "gpu" and self.cfg.total_vram_gb < spec["min_vram_gb"]:
             return False, f"needs ~{spec['min_vram_gb']:.1f}GB VRAM, available {self.cfg.total_vram_gb:.1f}GB"
         return True, "ok"

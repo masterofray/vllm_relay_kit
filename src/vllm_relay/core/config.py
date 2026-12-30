@@ -194,6 +194,43 @@ MODEL_SPECS: dict[str, dict[str, Any]] = {
         "max_ctx_t4": 4096,
     },
     # --- Additional fallback / compatibility entries ---
+    # --- Kaggle GPU T4 x2 (30GB total VRAM, TP=2) recommendations ---
+    "Qwen/Qwen3-14B-AWQ": {
+        "family": "qwen3",
+        "quant": "awq",
+        "disk_gb": 11.5,
+        "min_vram_gb": 12.0,
+        "tool_parser": "hermes",
+        "trust_remote_code": False,
+        "max_ctx_t4": 8192,
+    },
+    "Qwen/Qwen2.5-Coder-32B-Instruct-AWQ": {
+        "family": "qwen2.5-coder",
+        "quant": "awq",
+        "disk_gb": 21.0,
+        "min_vram_gb": 24.0,
+        "tool_parser": "hermes",
+        "trust_remote_code": False,
+        "max_ctx_t4": 8192,
+    },
+    "Qwen/Qwen3-32B-AWQ": {
+        "family": "qwen3",
+        "quant": "awq",
+        "disk_gb": 21.0,
+        "min_vram_gb": 24.0,
+        "tool_parser": "hermes",
+        "trust_remote_code": False,
+        "max_ctx_t4": 8192,
+    },
+    "casperhansen/deepseek-r1-distill-qwen-32b-awq": {
+        "family": "qwen2.5",
+        "quant": "awq",
+        "disk_gb": 21.0,
+        "min_vram_gb": 24.0,
+        "tool_parser": "hermes",
+        "trust_remote_code": False,
+        "max_ctx_t4": 8192,
+    },
     "Qwen/Qwen3-8B-AWQ": {
         "family": "qwen3",
         "quant": "awq",
