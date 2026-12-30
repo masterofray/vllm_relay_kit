@@ -1,4 +1,15 @@
-# VLLM RELAY KIT — Need No Money for LLM
+# VLLM RELAY KIT - Need No Money for LLM
+![Flow overall diagram sistem retry dan alert](./assets/flow_overall.webp)
+
+<p align="center">
+  | <a href="https://arydatalabs.pages.dev/"><b>Documentation</b></a> | <a  href="https://github.com/masterofray/vllm_relay_kit/tree/master/client/README.md"><b>Supported models</b></a> | <a href="https://arydatalabs.pages.dev/business/portfolio/"><b>Portfolio</b></a> | <a href="https://discord.com/users/1010173589045133363"><b>Discord</b></a> |
+</p>
+
+<p align="center">
+  <a href="https://github.com/masterofray/vllm_relay_kit/stargazers">
+    <img src="https://img.shields.io/github/stars/masterofray/vllm_relay_kit?style=social&label=Star" alt="GitHub stars">
+  </a>
+</p>
 
 Run a private **vLLM AI server** on a free **Google Colab (`T4`)** or **Kaggle (`GPU T4 x2`)** runtime, then connect to it from your local PC over a password-protected HTTPS tunnel.
 
@@ -10,13 +21,13 @@ Run a private **vLLM AI server** on a free **Google Colab (`T4`)** or **Kaggle (
 
 ## End-to-End Architecture & Execution Flow
 
-![Flow overall diagram sistem retry dan alert](./assets/flow_overall.webp)
+For the details of flow, you can read this below.
 
 ```mermaid
 flowchart TD
     subgraph PREP["1. One-Time Setup"]
         A1[Push updated repo to GitHub branch<br/>dev / main / master]
-        A2[Add Secrets in Platform UI<br/>Kaggle Add-ons → Secrets or Colab 🔑]
+        A2[Add Secrets in Platform UI<br/>Kaggle Add-ons → Secrets or Colab]
         A3[Local PC: pip install -U kaggle<br/>chmod +x client/*.sh]
     end
 
