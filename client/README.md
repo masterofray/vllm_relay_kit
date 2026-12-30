@@ -1,146 +1,167 @@
-# Run Client Tools
+# Client Tools Guide
 
-This folder holds the scripts you run on your laptop to connect the Kilo CLI to a remote `vllm_relay` v0.4.0 server running on Google Colab or Kaggle.
+Everything in this folder runs on **your local PC** so you can start a free cloud AI server on **Kaggle** or **Google Colab** and connect to it with the **Kilo CLI**.
 
-## What's Inside
+## Files in This Folder
 
-- **`local_relay_client.sh`** — Connects your laptop to the remote server, checks `/v1/models`, auto-detects the active model, creates a temporary private `kilo.jsonc` config, launches `kilo`, and deletes the config file when you exit.
-- **`start_colab_server.py`** — Headless Python runner executed remotely by `google-colab-cli` when you use `--boot-colab`. It clones `vllm_relay_kit`, starts vLLM, the auth gateway, the tunnel, and the watchdog, then prints the connection info so the launcher can pick it up automatically.
+* **`run_kaggle_server.sh`** — Easy terminal launcher that starts `notebook/Kilo_Kaggle_Server.ipynb` on Kaggle **GPU T4 x2**. It asks you to paste your `KAGGLE_TOKEN` privately right in the terminal (it does **not** look for or read `~/.kaggle/` files).
 
-## How It Works (Flow)
+* **`trigger_kaggle_server.py`** — The Python script called by `run_kaggle_server.sh`. It packages your notebook settings (model, context length, thinking mode, timer) and triggers the run via the Kaggle CLI.
 
-```mermaid
-flowchart TD
-    A[Start on laptop] --> B{Choose mode}
-    B -->|Automatic: --boot-colab| C[colab new/status creates or reuses GPU VM]
-    C --> D[colab exec runs start_colab_server.py]
-    D --> E[Clone repo & start vLLM + Gateway + Tunnel + Watchdog]
-    E --> F[Print VLLM_RELAY_READY block]
-    F --> G[local_relay_client.sh parses URL, API key & model ID]
-    B -->|Manual: Notebook already running| H[Enter Tunnel URL & API key]
-    H --> G
-    G --> I[Pre-flight GET /v1/models with Bearer token]
-    I -->|200 OK| J[Auto-detect model & write temp kilo.jsonc]
-    I -->|Error| K[Show clear error hint & exit]
-    J --> L[Run kilo CLI]
-    L --> M[Exit: delete temp kilo.jsonc]
-    M --> N{COLAB_STOP_ON_EXIT=1?}
-    N -->|Yes| O[Run colab stop]
-    N -->|No| P[Keep VM running until you stop it]
+* **`local_relay_client.sh`** — Connects your laptop to the running server (Kaggle or Colab), checks `/v1/models`, auto-detects the active model, creates a temporary private `kilo.jsonc` config, starts `kilo`, and deletes the config when you exit.
+
+* **`start_colab_server.py`** — Headless runner used by `local_relay_client.sh --boot-colab` when launching on Google Colab.
+
+## Start Your AI Server on Kaggle (Step by Step)
+
+### 1. One-Time Setup on Your PC
+
+1. Make sure you have **Python 3** and install the Kaggle CLI:
+
+   ```
+   python3 -m pip install -U kaggle
+   
+   ```
+
+2. Make the launcher scripts executable:
+
+   ```
+   chmod +x client/run_kaggle_server.sh client/local_relay_client.sh
+   
+   ```
+
+3. Make sure your Kaggle account has **phone verification** completed (needed for free GPU and Internet access), then create an API token in **Kaggle → Settings → API** (it usually starts with `KGAT_...`). You do **not** need to download `kaggle.json` or create a `.kaggle` folder.
+
+### 2. Trigger `Kilo_Kaggle_Server.ipynb`
+
+Run the bash script from the repository root:
+
 ```
-<br/>
+./client/run_kaggle_server.sh
 
-or in part more simple:<br/>
-![Local Clients diagram](../assets/localclients.webp)
-
-## Prerequisites
-
-- **Required for all modes**: `curl`, `python3`, and Kilo CLI (`npm install -g @kilocode/cli`).
-- **Required only for `--boot-colab`**: `google-colab-cli` on Linux or macOS (`uv tool install google-colab-cli` or `pip install google-colab-cli`), signed in with your Google account.
-
-Make the launcher executable once:
-
-```bash
-chmod +x client/local_relay_client.sh
 ```
 
-## Quick Start
+The script will ask you in your terminal to:
 
-### Option A: Automatic Boot with Google Colab CLI (`--boot-colab`)
+1. **Paste your `KAGGLE_TOKEN`** — input is hidden so your token never shows on screen and is never saved to disk.
 
-Start a Colab GPU session, boot the server, and launch Kilo automatically:
+2. **Enter your Kaggle username** — used to push the notebook to `<username>/kilo-kaggle-server`.
 
-```bash
-./client/local_relay_client.sh --boot-colab
+By default, it starts a **private** Kaggle notebook on **`GPU T4 x2`** (2 × 15 GB = \~30 GB total VRAM) with Internet enabled and **`Qwen/Qwen3-14B-AWQ`** loaded for coding and daily use.
+
+### 3. Pick a Different Model or Settings (Optional)
+
+You can override the notebook defaults right from the command line without editing the `.ipynb` file:
+
+```
+# Heavy coding (32B model across both T4 GPUs)
+./client/run_kaggle_server.sh \
+  --model Qwen/Qwen2.5-Coder-32B-Instruct-AWQ \
+  --ctx 8192 \
+  --minutes 120 \
+  --no-think
+
+# Daily use & reasoning (enable Qwen3 thinking mode)
+./client/run_kaggle_server.sh \
+  --model Qwen/Qwen3-14B-AWQ \
+  --ctx 16384 \
+  --minutes 90 \
+  --think
+
 ```
 
-When you are done, stop the GPU VM so it does not keep using your quota:
+To preview the generated Kaggle settings **without** starting a GPU run (and without entering a token):
 
-```bash
-colab stop -s vllm-relay
+```
+./client/run_kaggle_server.sh --username YOUR_USERNAME --dry-run
+
 ```
 
-To stop the VM automatically when Kilo exits, set `COLAB_STOP_ON_EXIT=1`.
+### 4. Check Status, Quota, or Logs
 
-### Option B: Connect to an Already Running Notebook
+```
+# Check if your Kaggle notebook is queued, running, or finished
+./client/run_kaggle_server.sh --status
 
-If you started `notebook/Kilo_AI_Server.ipynb` manually in Colab or Kaggle, copy the Tunnel URL and API key from the notebook output and run:
+# Check how many free GPU hours you have left this week
+./client/run_kaggle_server.sh --quota
 
-```bash
+# Download saved notebook outputs/logs after a run
+./client/run_kaggle_server.sh --output ./kaggle_out
+
+```
+
+> **Tip for faster logins:** If you don't want to type your token on every command during one terminal session, run `export KAGGLE_TOKEN="KGAT_..."` and `export KAGGLE_USERNAME="your_username"` in your current terminal window. Both disappear automatically when you close the terminal.
+
+### Common Kaggle Launcher Flags
+
+| Flag | Default | What It Does | 
+| ----- | ----- | ----- | 
+| `--model <id>` | `Qwen/Qwen3-14B-AWQ` | Overrides `PRIMARY_MODEL` in Step 1 of the notebook. | 
+| `--fallback-model <id>` | `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ` | Overrides `FALLBACK_MODEL`. | 
+| `--ctx <tokens>` | `16384` | Overrides `MAX_MODEL_LEN` (use `8192` for 32B models). | 
+| `--think` / `--no-think` | `--no-think` | Turns Qwen3 `<think>` reasoning mode on or off. | 
+| `--minutes <num>` | `120` | Auto-stop timer in minutes to protect your weekly GPU quota. | 
+| `--branch <name>` | `dev` | Git branch cloned inside the Kaggle notebook. | 
+| `--tunnel-priority <list>` | `cloudflare,ngrok,zrok` | Order of tunnel providers to try (e.g. `ngrok,zrok,cloudflare`). | 
+| `--slug <name>` | `kilo-kaggle-server` | Custom Kaggle notebook slug (or `username/slug`). | 
+| `--public` | Private | Makes the pushed Kaggle notebook public instead of private. | 
+| `--wait` | Off | Keeps polling status until the run completes or stops. | 
+| `--status` / `--quota` | — | Checks current run status or remaining weekly GPU hours. | 
+| `--output <dir>` | — | Downloads run output files into `<dir>`. | 
+| `--dry-run` | — | Prints the metadata config without calling Kaggle. | 
+
+## Connect Your Laptop to the Running Server
+
+Once your **Kaggle** or **Colab** notebook reaches **Step 5**, copy the **Public Tunnel URL** and **API Key** shown on screen, then run:
+
+```
 ./client/local_relay_client.sh
+
 ```
 
-You can also pass them as environment variables:
+Or pass them directly:
 
-```bash
-KILO_BASE_URL=https://xxxx.ngrok-free.app \
-KILO_API_KEY="your-api-key-here" \
+```
+KILO_BASE_URL="https://your-tunnel-url" \
+KILO_API_KEY="your-api-key" \
 ./client/local_relay_client.sh
+
 ```
 
-### Option C: Test the Connection Only
+To test the connection without opening Kilo CLI:
 
-Check whether the tunnel, Bearer token, and active model are working without launching Kilo:
-
-```bash
-KILO_BASE_URL=https://xxxx.trycloudflare.com \
-KILO_API_KEY="your-api-key-here" \
+```
+KILO_BASE_URL="https://your-tunnel-url" \
+KILO_API_KEY="your-api-key" \
 ./client/local_relay_client.sh --check-only
+
 ```
 
-Show launcher help and options anytime with:
+## Using Google Colab Automatically (`--boot-colab`)
 
-```bash
-./client/local_relay_client.sh --relay-help
+If you prefer Google Colab and have `google-colab-cli` installed (`pip install google-colab-cli`), you can provision, start, and connect in one step:
+
+```
+./client/local_relay_client.sh --boot-colab
+
 ```
 
-## Launcher Flags
+Stop the Colab VM when you're done so you don't waste quota:
 
-All other flags (such as `--version` or `--help`) are passed straight through to `kilo`.
+```
+colab stop -s vllm-relay
 
-| Flag | What it does |
-| --- | --- |
-| `--boot-colab` | Provisions or reuses a Colab GPU session, runs `start_colab_server.py`, reads the tunnel info automatically, and connects. |
-| `--check-only` | Tests `/v1/models` and prints available models without starting Kilo. |
-| `--relay-help` | Displays launcher usage and environment variables. |
+```
 
-## Environment Variables
+## Security & Troubleshooting
 
-### `local_relay_client.sh`
+* **Your `KAGGLE_TOKEN` is never saved:** `run_kaggle_server.sh` prompts with hidden input (`read -rsp`) and passes it only in memory to the Kaggle CLI process.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `KILO_BASE_URL` | Prompt | Public tunnel URL (with or without `/v1`). Alias: `KILO_REMOTE_BASE_URL`. |
-| `KILO_API_KEY` | Prompt | Bearer API key (minimum 24 characters). Alias: `KILO_REMOTE_API_KEY`. |
-| `KILO_MODEL_ALIAS` | Auto-detect | Overrides the model ID returned by `/v1/models`. Alias: `KILO_REMOTE_MODEL_ID`. |
-| `KILO_CONTEXT_LENGTH` | `4096` | Context token limit written to `kilo.jsonc`. |
-| `KILO_OUTPUT_LIMIT` | `4096` | Maximum output tokens written to `kilo.jsonc`. |
-| `KILO_TIMEOUT_MS` | `600000` | Request timeout in milliseconds. |
-| `KILO_CHUNK_TIMEOUT_MS` | `120000` | Streaming chunk timeout in milliseconds. |
-| `KILO_NODE_HEAP_MB` | `1024` | Node.js memory limit (`--max-old-space-size`). |
-| `KILO_PREFLIGHT_RETRIES` | `2` | Number of `/v1/models` attempts before failing. |
-| `COLAB_SESSION_NAME` | `vllm-relay` | Named Colab session used by `--boot-colab`. |
-| `COLAB_GPU` | `T4` | GPU type requested when creating a new Colab session. |
-| `COLAB_RUNNER_SCRIPT` | Auto-detected | Path to `start_colab_server.py`. |
-| `COLAB_BOOT_TIMEOUT_SEC` | `900` | Seconds to wait for the server readiness block. |
-| `COLAB_STOP_ON_EXIT` | `0` | Set to `1` to run `colab stop` when Kilo exits. |
+* **No `~/.kaggle/` folder needed:** You don't have to create or manage local Kaggle credential files.
 
-### `start_colab_server.py`
+* **HTTP 401 / 403:** Your API key doesn't match the active server. Copy the latest key from Step 2 (or your fixed `KILO_API_KEY` secret).
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `VLLM_RELAY_REPO_URL` | `https://github.com/masterofray/vllm_relay_kit.git` | Git repository cloned on the Colab VM. |
-| `VLLM_RELAY_BRANCH` | `dev` | Branch to clone (`dev`, `main`, or `master`). |
-| `KILO_MODEL_ID` | `Qwen/Qwen2.5-Coder-7B-Instruct-AWQ` | Model to load in vLLM. |
-| `KILO_CONTEXT_LENGTH` | `8192` | Context length configured on the server. |
-| `TUNNEL_ORDER` | `cloudflare,ngrok,zrok` | Comma-separated tunnel fallback order. |
-| `KEEP_TUNNEL_ON_MIN` | `70` | Auto-shutdown timer in minutes. |
-| `HARD_KILL_ON_TIMEOUT` | `1` | Set to `1` to send `SIGKILL` when the timer expires. |
+* **HTTP 502 / 503:** The tunnel is up, but vLLM is still loading model weights into GPU memory. Wait a moment and retry.
 
-## Quick Troubleshooting
-
-- **HTTP 401 / 403**: Your API key does not match the active server. Copy the latest key from the notebook or runner output.
-- **HTTP 404**: Check that the tunnel URL points to the `vllm_relay` gateway and not an unrelated service.
-- **HTTP 502 / 503**: The gateway is up, but vLLM is still loading the model or restarting. Wait a moment and retry.
-- **Cloudflare Quick Tunnel drops streams**: Temporary `trycloudflare.com` URLs can interrupt long SSE responses. Switch to ngrok or zrok if streaming keeps timing out.
-- **Security note**: Your API key is never written to a permanent file and is passed to `curl` via stdin (`--config -`). The temporary `kilo.jsonc` is stored with private permissions (`umask 077`) and removed automatically when you exit.
+* **Cloudflare Quick Tunnel drops long replies:** Add `NGROK_AUTHTOKEN` or `ZROK_TOKEN` to Kaggle/Colab Secrets and pass `--tunnel-priority ngrok,zrok,cloudflare`.
