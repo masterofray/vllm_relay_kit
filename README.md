@@ -174,7 +174,7 @@ curl -sS "https://<TUNNEL-URL>/v1/chat/completions" \
 ## Do's and Don'ts
 
 ### Do
-- **Do** push repo changes to your GitHub branch (`dev`, `main`, or `master`) before running either notebook—Step 0 pulls from GitHub.
+- **Do** push repo changes to your GitHub branch (`dev`, `main`, or `master`) before running either notebook: Step 0 pulls from GitHub.
 - **Do** set Kaggle Accelerator to **`GPU T4 x2`** and toggle **Internet: On** (phone verification required).
 - **Do** add `SMTP_PASSWORD` (Gmail App Password) in Kaggle Secrets when triggering headlessly so you receive the Tunnel URL, API key, and model name automatically.
 - **Do** keep `HF_HOME` pointed at Kaggle scratch disk (`/kaggle/temp` or `/tmp`) when running 14B–32B models.
@@ -184,11 +184,11 @@ curl -sS "https://<TUNNEL-URL>/v1/chat/completions" \
 
 ### Don't
 - **Don't** hardcode `KAGGLE_TOKEN`, `SMTP_PASSWORD`, `KILO_API_KEY`, or `HF_TOKEN` inside notebooks, scripts, or Git commits.
-- **Don't** set `KV_CACHE_DTYPE = "fp8"` on T4 GPUs—FP8 KV cache requires Ada/Hopper (compute capability ≥ 8.9).
-- **Don't** download 14B–32B model weights into `/kaggle/working`—you will hit the 20 GB persistent storage quota.
+- **Don't** set `KV_CACHE_DTYPE = "fp8"` on T4 GPUs: FP8 KV cache requires Ada/Hopper (compute capability ≥ 8.9).
+- **Don't** download 14B–32B model weights into `/kaggle/working`: you will hit the 20 GB persistent storage quota.
 - **Don't** expect `kaggle kernels output` to stream live tunnel URLs while the notebook is still running; use the Step 5 **Ready Email** (or a static ngrok/zrok domain).
 - **Don't** disable `HARD_KILL_ON_TIMEOUT` if you run notebooks unattended, or you may burn through your weekly Kaggle/Colab GPU quota.
-- **Don't** forward the Ready Email to others—it contains a live bearer token for your active GPU session.
+- **Don't** forward the Ready Email to others: it contains a live bearer token for your active GPU session.
 
 ---
 

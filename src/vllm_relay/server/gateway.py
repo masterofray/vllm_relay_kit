@@ -290,12 +290,14 @@ def make_handler(cfg: GatewayConfig):
                 self.send_header("Content-Type", ctype)
                 self.send_header("Transfer-Encoding", "chunked")
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Accel-Buffering", "no")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self._add_cors()
                 self.end_headers()
                 try:
+                    read_fn = getattr(resp, "read1", resp.read)
                     while True:
-                        chunk = resp.read(8192)
+                        chunk = read_fn(1024)
                         if not chunk:
                             break
                         self.wfile.write(f"{len(chunk):X}\r\n".encode("ascii") + chunk + b"\r\n")
