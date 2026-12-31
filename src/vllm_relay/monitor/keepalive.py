@@ -240,7 +240,7 @@ class ColabKeepAliveDisplay:
             self._render_terminating(
                 reason=reason,
                 cleanup_summary="; ".join(cleanup_report) if cleanup_report else "No processes stopped.",
-                email_status=f"{'OK' if email_ok else 'FAILED'} — {email_status}",
+                email_status=f"{'OK' if email_ok else 'FAILED'} - {email_status}",
             )
         except Exception:
             pass
