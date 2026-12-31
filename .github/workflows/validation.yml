@@ -2,7 +2,7 @@ name: Script Validation
 
 on:
   push:
-    branches: [dev, master]
+    branches: [dev, main, master]
   workflow_dispatch:
     inputs:
       python_version:
@@ -72,13 +72,19 @@ jobs:
         run: |
           python -c "import vllm_relay; print('vllm_relay version:', getattr(vllm_relay, '__version__', 'unknown'))"
 
-      - name: Validate laptop launcher shell script
-        run: bash -n client/local_relay_client.sh
+      - name: Validate shell launcher scripts
+        run: |
+          bash -n client/local_relay_client.sh
+          bash -n client/run_kaggle_server.sh
+
+      - name: Smoke-test Kaggle trigger CLI (dry run)
+        run: |
+          python client/trigger_kaggle_server.py --username ci_user --dry-run
 
       - name: Validate Python syntax
-        run: python -m compileall -q src tests
+        run: python -m compileall -q src client tests
 
-      - name: Validate notebook JSON schema and cell syntax
+      - name: Validate notebooks JSON schema and cell syntax
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_notebook_check }}
         run: |
           python - <<'PY'
@@ -87,24 +93,30 @@ jobs:
           from pathlib import Path
           import nbformat
 
-          path = Path("notebook/Kilo_AI_Server.ipynb")
-          raw = path.read_text(encoding="utf-8")
-          # Strict JSON check catches duplicate braces or malformed escapes early
-          json.loads(raw)
+          notebooks = [
+              Path("notebook/Kilo_AI_Server.ipynb"),
+              Path("notebook/Kilo_Kaggle_Server.ipynb"),
+          ]
+          for path in notebooks:
+              raw = path.read_text(encoding="utf-8")
+              # Strict JSON check catches duplicate braces or malformed escapes early
+              json.loads(raw)
 
-          nb = nbformat.reads(raw, as_version=4)
-          nbformat.validate(nb)
+              nb = nbformat.reads(raw, as_version=4)
+              nbformat.validate(nb)
 
-          for idx, cell in enumerate(nb.cells):
-              if cell.cell_type != "code":
-                  continue
-              source = cell.source
-              # Support top-level await used in Colab/Jupyter async cells
-              compile(
-                  source,
-                  filename=f"{path}:cell-{idx}",
-                  mode="exec",
-                  flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT | ast.PyCF_ONLY_AST,
-              )
-          print(f"Validated {len(nb.cells)} cells in {path}")
+              for idx, cell in enumerate(nb.cells):
+                  if cell.cell_type != "code":
+                      continue
+                  source = cell.source
+                  if not source.strip():
+                      continue
+                  # Support top-level await used in Colab/Jupyter async cells
+                  compile(
+                      source,
+                      filename=f"{path}:cell-{idx}",
+                      mode="exec",
+                      flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT | ast.PyCF_ONLY_AST,
+                  )
+              print(f"Validated {len(nb.cells)} cells in {path}")
           PY
