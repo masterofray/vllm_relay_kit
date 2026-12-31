@@ -413,6 +413,9 @@ class ServerConfig:
     enable_thinking: bool = True
     tool_call_parser: str = DEFAULT_TOOL_CALL_PARSER
     enable_chunked_prefill: bool = True
+    enable_prefix_caching: bool = True
+    gpu_memory_utilization: float | None = None
+    enforce_eager_override: bool | None = None
     trust_remote_code: bool = False
 
     vllm_host: str = "127.0.0.1"
@@ -519,8 +522,10 @@ class ServerConfig:
         """Safe ``--gpu-memory-utilization`` fraction based on GPU memory."""
         if not self.gpus:
             return 0.0
+        if self.gpu_memory_utilization is not None and 0.1 <= self.gpu_memory_utilization <= 0.98:
+            return float(self.gpu_memory_utilization)
         if self.effective_tp_size >= 2:
-            return 0.88
+            return 0.92
         return 0.90 if self.per_gpu_vram_gb >= 14.0 else 0.85
 
     @property
@@ -541,7 +546,9 @@ class ServerConfig:
 
     @property
     def enforce_eager(self) -> bool:
-        """Enable eager mode on Turing (T4) GPUs or CPU for runtime stability."""
+        """Enable eager mode on Turing (T4) GPUs or CPU unless explicitly overridden."""
+        if self.enforce_eager_override is not None:
+            return bool(self.enforce_eager_override)
         return (not self.gpus) or (0 < self.min_compute_cap < 8.0)
 
     def model_candidates(self) -> list[str]:
