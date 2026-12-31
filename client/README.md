@@ -4,13 +4,13 @@ Everything in this folder runs on **your local PC** so you can start a free clou
 
 ## Files in This Folder
 
-* **`run_kaggle_server.sh`** — Easy terminal launcher that starts `notebook/Kilo_Kaggle_Server.ipynb` on Kaggle **GPU T4 x2**. It asks you to paste your `KAGGLE_TOKEN` privately right in the terminal (it does **not** look for or read `~/.kaggle/` files).
+* **`run_kaggle_server.sh`** - Easy terminal launcher that starts `notebook/Kilo_Kaggle_Server.ipynb` on Kaggle **GPU T4 x2**. It asks you to paste your `KAGGLE_TOKEN` privately right in the terminal (it does **not** look for or read `~/.kaggle/` files).
 
-* **`trigger_kaggle_server.py`** — The Python script called by `run_kaggle_server.sh`. It packages your notebook settings (model, context length, thinking mode, timer) and triggers the run via the Kaggle CLI.
+* **`trigger_kaggle_server.py`** - The Python script called by `run_kaggle_server.sh`. It packages your notebook settings (model, context length, thinking mode, timer) and triggers the run via the Kaggle CLI.
 
-* **`local_relay_client.sh`** — Connects your laptop to the running server (Kaggle or Colab), checks `/v1/models`, auto-detects the active model, creates a temporary private `kilo.jsonc` config, starts `kilo`, and deletes the config when you exit.
+* **`local_relay_client.sh`** - Connects your laptop to the running server (Kaggle or Colab), checks `/v1/models`, auto-detects the active model, creates a temporary private `kilo.jsonc` config, starts `kilo`, and deletes the config when you exit.
 
-* **`start_colab_server.py`** — Headless runner used by `local_relay_client.sh --boot-colab` when launching on Google Colab.
+* **`start_colab_server.py`** - Headless runner used by `local_relay_client.sh --boot-colab` when launching on Google Colab.
 
 ## Start Your AI Server on Kaggle (Step by Step)
 
@@ -43,9 +43,9 @@ Run the bash script from the repository root:
 
 The script will ask you in your terminal to:
 
-1. **Paste your `KAGGLE_TOKEN`** — input is hidden so your token never shows on screen and is never saved to disk.
+1. **Paste your `KAGGLE_TOKEN`** - input is hidden so your token never shows on screen and is never saved to disk.
 
-2. **Enter your Kaggle username** — used to push the notebook to `<username>/kilo-kaggle-server`.
+2. **Enter your Kaggle username** - used to push the notebook to `<username>/kilo-kaggle-server`.
 
 By default, it starts a **private** Kaggle notebook on **`GPU T4 x2`** (2 × 15 GB = \~30 GB total VRAM) with Internet enabled and **`Qwen/Qwen3-14B-AWQ`** loaded for coding and daily use.
 
@@ -107,9 +107,9 @@ To preview the generated Kaggle settings **without** starting a GPU run (and wit
 | `--slug <name>` | `kilo-kaggle-server` | Custom Kaggle notebook slug (or `username/slug`). | 
 | `--public` | Private | Makes the pushed Kaggle notebook public instead of private. | 
 | `--wait` | Off | Keeps polling status until the run completes or stops. | 
-| `--status` / `--quota` | — | Checks current run status or remaining weekly GPU hours. | 
-| `--output <dir>` | — | Downloads run output files into `<dir>`. | 
-| `--dry-run` | — | Prints the metadata config without calling Kaggle. | 
+| `--status` / `--quota` | - | Checks current run status or remaining weekly GPU hours. | 
+| `--output <dir>` | - | Downloads run output files into `<dir>`. | 
+| `--dry-run` | - | Prints the metadata config without calling Kaggle. | 
 
 ## Connect Your Laptop to the Running Server
 
