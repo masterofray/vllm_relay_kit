@@ -93,7 +93,7 @@ class VLLMCommandBuilder:
                 ctx = min(ctx, 4096)
         return ctx
 
-    def build_command(self, model_name: str, ctx_len: int | None = None, tp_size: int | None = None, kv_cache_dtype: str | None = None) -> list[str]:
+    def build_command(self, model_name: str, ctx_len: int | None = None, tp_size: int | None = None, kv_cache_dtype: str | None = None, enforce_eager: bool | None = None) -> list[str]:
         """Construct the ``python -m vllm.entrypoints.openai.api_server`` CLI list."""
         spec = self.catalog.infer(model_name)
         quant = spec.get("quant")
@@ -134,7 +134,10 @@ class VLLMCommandBuilder:
                 cmd.extend(["--kv-cache-dtype", str(effective_kv)])
             if self.cfg.enable_chunked_prefill and self._supports_flag("--enable-chunked-prefill"):
                 cmd.append("--enable-chunked-prefill")
-            if self.cfg.enforce_eager and self._supports_flag("--enforce-eager"):
+            if self.cfg.enable_prefix_caching and self._supports_flag("--enable-prefix-caching"):
+                cmd.append("--enable-prefix-caching")
+            use_eager = self.cfg.enforce_eager if enforce_eager is None else bool(enforce_eager)
+            if use_eager and self._supports_flag("--enforce-eager"):
                 cmd.append("--enforce-eager")
         else:
             cmd.extend(["--device", "cpu"])
@@ -266,22 +269,24 @@ class VLLMProcessRunner:
             env.setdefault("VLLM_USE_V1", "0")
         return env
 
-    def _attempt_profiles(self, model_name: str) -> list[tuple[int, str]]:
-        """Build deduplicated (ctx_len, kv_cache_dtype) failover profiles for a model."""
+    def _attempt_profiles(self, model_name: str) -> list[tuple[int, str, bool]]:
+        """Build deduplicated (ctx_len, kv_cache_dtype, enforce_eager) failover profiles."""
         primary_ctx = self.builder.resolve_context_len(model_name)
         primary_kv = str(self.cfg.kv_cache_dtype or "auto").strip().lower()
-        raw_profiles: list[tuple[int, str]] = [
-            (primary_ctx, primary_kv),
-            (primary_ctx, "auto"),
-            (min(primary_ctx, 16384), "auto"),
-            (min(primary_ctx, 8192), "auto"),
+        primary_eager = self.cfg.enforce_eager
+        raw_profiles: list[tuple[int, str, bool]] = [
+            (primary_ctx, primary_kv, primary_eager),
+            (primary_ctx, "auto", primary_eager),
+            (primary_ctx, "auto", True),
+            (min(primary_ctx, 16384), "auto", True),
+            (min(primary_ctx, 8192), "auto", True),
         ]
-        seen: set[tuple[int, str]] = set()
-        profiles: list[tuple[int, str]] = []
-        for ctx, kv in raw_profiles:
+        seen: set[tuple[int, str, bool]] = set()
+        profiles: list[tuple[int, str, bool]] = []
+        for ctx, kv, eager in raw_profiles:
             if ctx <= 0:
                 continue
-            key = (ctx, kv)
+            key = (ctx, kv, eager)
             if key not in seen:
                 seen.add(key)
                 profiles.append(key)
@@ -314,11 +319,12 @@ class VLLMProcessRunner:
         timeout_sec: int = 600,
         ctx_len: int | None = None,
         kv_cache_dtype: str | None = None,
+        enforce_eager: bool | None = None,
     ) -> subprocess.Popen:
         """Start vLLM synchronously on loopback and block until healthy."""
         resolved_ctx = ctx_len or self.builder.resolve_context_len(model_name)
         resolved_kv = self.cfg.kv_cache_dtype if kv_cache_dtype is None else kv_cache_dtype
-        cmd = self.builder.build_command(model_name, ctx_len=resolved_ctx, kv_cache_dtype=resolved_kv)
+        cmd = self.builder.build_command(model_name, ctx_len=resolved_ctx, kv_cache_dtype=resolved_kv, enforce_eager=enforce_eager)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = open(self.log_path, "a", encoding="utf-8")
         self.logger.info(
@@ -347,11 +353,12 @@ class VLLMProcessRunner:
         timeout_sec: int = 600,
         ctx_len: int | None = None,
         kv_cache_dtype: str | None = None,
+        enforce_eager: bool | None = None,
     ) -> subprocess.Popen:
         """Start vLLM asynchronously without blocking the notebook event loop."""
         resolved_ctx = ctx_len or self.builder.resolve_context_len(model_name)
         resolved_kv = self.cfg.kv_cache_dtype if kv_cache_dtype is None else kv_cache_dtype
-        cmd = self.builder.build_command(model_name, ctx_len=resolved_ctx, kv_cache_dtype=resolved_kv)
+        cmd = self.builder.build_command(model_name, ctx_len=resolved_ctx, kv_cache_dtype=resolved_kv, enforce_eager=enforce_eager)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = open(self.log_path, "a", encoding="utf-8")
         self.logger.info(
@@ -382,9 +389,9 @@ class VLLMProcessRunner:
             if not fits:
                 self.logger.warning("Skipping %s: %s.", candidate, reason)
                 continue
-            for ctx_len, kv_dtype in self._attempt_profiles(candidate):
+            for ctx_len, kv_dtype, eager in self._attempt_profiles(candidate):
                 try:
-                    proc = self.start(candidate, timeout_sec=timeout_sec, ctx_len=ctx_len, kv_cache_dtype=kv_dtype)
+                    proc = self.start(candidate, timeout_sec=timeout_sec, ctx_len=ctx_len, kv_cache_dtype=kv_dtype, enforce_eager=eager)
                     return proc, candidate, self.catalog.infer(candidate)
                 except Exception as exc:
                     summary = self._report_failure(candidate, ctx_len, kv_dtype, exc, send_alert=False)
@@ -401,9 +408,9 @@ class VLLMProcessRunner:
             if not fits:
                 self.logger.warning("Skipping %s: %s.", candidate, reason)
                 continue
-            for ctx_len, kv_dtype in self._attempt_profiles(candidate):
+            for ctx_len, kv_dtype, eager in self._attempt_profiles(candidate):
                 try:
-                    proc = await self.astart(candidate, timeout_sec=timeout_sec, ctx_len=ctx_len, kv_cache_dtype=kv_dtype)
+                    proc = await self.astart(candidate, timeout_sec=timeout_sec, ctx_len=ctx_len, kv_cache_dtype=kv_dtype, enforce_eager=eager)
                     return proc, candidate, self.catalog.infer(candidate)
                 except Exception as exc:
                     summary = self._report_failure(candidate, ctx_len, kv_dtype, exc, send_alert=False)
